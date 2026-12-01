@@ -1,6 +1,9 @@
 {
- "stamp": 202611270510,
+ "stamp": 202612012204,
  "minNative": "1.0.2",
- "url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/stormace/www-202611270510.zip",
- "sha256": "eed2fa653d008698be9dec78cc03f72f4e8dbffc464f375169089af18b31b95b"
+ "url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/stormace/www-202612012204.zip",
+ "sha256": "ceb3d730618f48af37af7429cda3386c4bd3a1f49f1c44b6087f1868a7e19ada",
+ "zipBytes": 14078712,
+ "bytes": 25178,
+ "manifestUrl": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/stormace/m-202612012204.json"
 }

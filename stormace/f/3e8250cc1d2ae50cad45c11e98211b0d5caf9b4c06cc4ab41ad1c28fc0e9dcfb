@@ -1,0 +1,188 @@
+{
+  "sparrow": {
+    "file": "sparrow.webp",
+    "frames": 1,
+    "w": 194,
+    "h": 171
+  },
+  "galleon": {
+    "file": "galleon.webp",
+    "frames": 1,
+    "w": 204,
+    "h": 204
+  },
+  "gyro": {
+    "file": "gyro.webp",
+    "frames": 1,
+    "w": 183,
+    "h": 194
+  },
+  "drone": {
+    "file": "drone.webp",
+    "frames": 1,
+    "w": 124,
+    "h": 110
+  },
+  "jet": {
+    "file": "jet.webp",
+    "frames": 1,
+    "w": 134,
+    "h": 131
+  },
+  "copter": {
+    "file": "copter.webp",
+    "frames": 1,
+    "w": 141,
+    "h": 154
+  },
+  "blimp": {
+    "file": "blimp.webp",
+    "frames": 1,
+    "w": 145,
+    "h": 204
+  },
+  "bomberplane": {
+    "file": "bomberplane.webp",
+    "frames": 1,
+    "w": 234,
+    "h": 202
+  },
+  "mine": {
+    "file": "mine.webp",
+    "frames": 1,
+    "w": 94,
+    "h": 91
+  },
+  "tank": {
+    "file": "tank.webp",
+    "frames": 1,
+    "w": 97,
+    "h": 134
+  },
+  "flak": {
+    "file": "flak.webp",
+    "frames": 1,
+    "w": 134,
+    "h": 132
+  },
+  "sam": {
+    "file": "sam.webp",
+    "frames": 1,
+    "w": 129,
+    "h": 134
+  },
+  "boat": {
+    "file": "boat.webp",
+    "frames": 1,
+    "w": 58,
+    "h": 164
+  },
+  "sub": {
+    "file": "sub.webp",
+    "frames": 1,
+    "w": 81,
+    "h": 194
+  },
+  "destroyer": {
+    "file": "destroyer.webp",
+    "frames": 1,
+    "w": 71,
+    "h": 264
+  },
+  "b_battleship": {
+    "file": "b_battleship.webp",
+    "frames": 1,
+    "w": 322,
+    "h": 624
+  },
+  "b_fortress": {
+    "file": "b_fortress.webp",
+    "frames": 1,
+    "w": 568,
+    "h": 604
+  },
+  "b_megatank": {
+    "file": "b_megatank.webp",
+    "frames": 1,
+    "w": 604,
+    "h": 598
+  },
+  "b_kraken": {
+    "file": "b_kraken.webp",
+    "frames": 1,
+    "w": 624,
+    "h": 605
+  },
+  "palm": {
+    "file": "palm.webp",
+    "frames": 1,
+    "w": 123,
+    "h": 124
+  },
+  "tree": {
+    "file": "tree.webp",
+    "frames": 1,
+    "w": 114,
+    "h": 112
+  },
+  "pine": {
+    "file": "pine.webp",
+    "frames": 1,
+    "w": 114,
+    "h": 111
+  },
+  "rock": {
+    "file": "rock.webp",
+    "frames": 1,
+    "w": 94,
+    "h": 91
+  },
+  "hut": {
+    "file": "hut.webp",
+    "frames": 1,
+    "w": 124,
+    "h": 124
+  },
+  "cloud": {
+    "file": "cloud.webp",
+    "frames": 1,
+    "w": 344,
+    "h": 311
+  },
+  "items": {
+    "file": "items.webp",
+    "frames": 6,
+    "w": 64,
+    "h": 100
+  },
+  "ic_gun": {
+    "file": "ic_gun.webp",
+    "frames": 6,
+    "w": 96,
+    "h": 132
+  },
+  "ic_bomb": {
+    "file": "ic_bomb.webp",
+    "frames": 6,
+    "w": 94,
+    "h": 132
+  },
+  "ic_ship": {
+    "file": "ic_ship.webp",
+    "frames": 6,
+    "w": 124,
+    "h": 132
+  },
+  "ic_relic": {
+    "file": "ic_relic.webp",
+    "frames": 6,
+    "w": 85,
+    "h": 132
+  },
+  "title_bg": {
+    "file": "title_bg.webp",
+    "frames": 1,
+    "w": 1280,
+    "h": 1920
+  }
+}
