@@ -1,0 +1,308 @@
+{
+  "wizard": {
+    "file": "wizard.png",
+    "frames": 1,
+    "w": 234,
+    "h": 238
+  },
+  "slime": {
+    "file": "slime.png",
+    "frames": 1,
+    "w": 213,
+    "h": 158
+  },
+  "eye": {
+    "file": "eye.png",
+    "frames": 1,
+    "w": 277,
+    "h": 178
+  },
+  "imp": {
+    "file": "imp.png",
+    "frames": 1,
+    "w": 145,
+    "h": 188
+  },
+  "skeleton": {
+    "file": "skeleton.png",
+    "frames": 1,
+    "w": 195,
+    "h": 228
+  },
+  "boss": {
+    "file": "boss.png",
+    "frames": 1,
+    "w": 855,
+    "h": 768
+  },
+  "bomber": {
+    "file": "bomber.png",
+    "frames": 1,
+    "w": 123,
+    "h": 158
+  },
+  "ghost": {
+    "file": "ghost.png",
+    "frames": 1,
+    "w": 177,
+    "h": 188
+  },
+  "shroom": {
+    "file": "shroom.png",
+    "frames": 1,
+    "w": 187,
+    "h": 178
+  },
+  "golem": {
+    "file": "golem.png",
+    "frames": 1,
+    "w": 563,
+    "h": 488
+  },
+  "shrine": {
+    "file": "shrine.png",
+    "frames": 1,
+    "w": 253,
+    "h": 288
+  },
+  "mimic": {
+    "file": "mimic.png",
+    "frames": 1,
+    "w": 369,
+    "h": 368
+  },
+  "tyrant": {
+    "file": "tyrant.png",
+    "frames": 1,
+    "w": 1121,
+    "h": 768
+  },
+  "sporemother": {
+    "file": "sporemother.png",
+    "frames": 1,
+    "w": 792,
+    "h": 768
+  },
+  "wraith": {
+    "file": "wraith.png",
+    "frames": 1,
+    "w": 600,
+    "h": 768
+  },
+  "hollow": {
+    "file": "hollow.png",
+    "frames": 1,
+    "w": 918,
+    "h": 768
+  },
+  "stoneking": {
+    "file": "stoneking.png",
+    "frames": 1,
+    "w": 932,
+    "h": 808
+  },
+  "mimiclord": {
+    "file": "mimiclord.webp",
+    "frames": 1,
+    "w": 773,
+    "h": 768
+  },
+  "frostmatriarch": {
+    "file": "frostmatriarch.webp",
+    "frames": 1,
+    "w": 745,
+    "h": 808
+  },
+  "sentinel": {
+    "file": "sentinel.webp",
+    "frames": 1,
+    "w": 884,
+    "h": 788
+  },
+  "elements": {
+    "file": "elements.png",
+    "frames": 8,
+    "w": 100,
+    "h": 136
+  },
+  "gear": {
+    "file": "gear.png",
+    "frames": 6,
+    "w": 92,
+    "h": 136
+  },
+  "amazon": {
+    "file": "amazon.png",
+    "frames": 1,
+    "w": 158,
+    "h": 238
+  },
+  "berserker": {
+    "file": "berserker.png",
+    "frames": 1,
+    "w": 268,
+    "h": 238
+  },
+  "ranger": {
+    "file": "ranger.png",
+    "frames": 1,
+    "w": 243,
+    "h": 238
+  },
+  "necro": {
+    "file": "necro.png",
+    "frames": 1,
+    "w": 249,
+    "h": 238
+  },
+  "items": {
+    "file": "items.png",
+    "frames": 6,
+    "w": 107,
+    "h": 118
+  },
+  "spells": {
+    "file": "spells.png",
+    "frames": 6,
+    "w": 134,
+    "h": 136
+  },
+  "skeleton_b": {
+    "file": "skeleton_b.webp",
+    "frames": 1,
+    "w": 149,
+    "h": 228
+  },
+  "skeleton_b_w": {
+    "file": "skeleton_b_w.webp",
+    "frames": 1,
+    "w": 80,
+    "h": 100
+  },
+  "skel_1": {
+    "file": "skel_1.webp",
+    "frames": 1,
+    "w": 216,
+    "h": 244
+  },
+  "skel_1_w": {
+    "file": "skel_1_w.webp",
+    "frames": 1,
+    "w": 80,
+    "h": 155
+  },
+  "skel_2": {
+    "file": "skel_2.webp",
+    "frames": 1,
+    "w": 225,
+    "h": 244
+  },
+  "skel_2_w": {
+    "file": "skel_2_w.webp",
+    "frames": 1,
+    "w": 87,
+    "h": 125
+  },
+  "skel_3": {
+    "file": "skel_3.webp",
+    "frames": 1,
+    "w": 173,
+    "h": 252
+  },
+  "skel_3_w": {
+    "file": "skel_3_w.webp",
+    "frames": 1,
+    "w": 118,
+    "h": 135
+  },
+  "shieldk": {
+    "file": "shieldk.webp",
+    "frames": 1,
+    "w": 208,
+    "h": 258
+  },
+  "shieldk_w": {
+    "file": "shieldk_w.webp",
+    "frames": 1,
+    "w": 225,
+    "h": 58
+  },
+  "archer": {
+    "file": "archer.webp",
+    "frames": 1,
+    "w": 223,
+    "h": 244
+  },
+  "spider": {
+    "file": "spider.webp",
+    "frames": 1,
+    "w": 166,
+    "h": 158
+  },
+  "salamander": {
+    "file": "salamander.webp",
+    "frames": 1,
+    "w": 169,
+    "h": 158
+  },
+  "cultist": {
+    "file": "cultist.webp",
+    "frames": 1,
+    "w": 232,
+    "h": 238
+  },
+  "beetle": {
+    "file": "beetle.webp",
+    "frames": 1,
+    "w": 198,
+    "h": 188
+  },
+  "golem_b": {
+    "file": "golem_b.webp",
+    "frames": 1,
+    "w": 458,
+    "h": 478
+  },
+  "golem_b_w": {
+    "file": "golem_b_w.webp",
+    "frames": 1,
+    "w": 158,
+    "h": 199
+  },
+  "golem_1": {
+    "file": "golem_1.webp",
+    "frames": 1,
+    "w": 321,
+    "h": 308
+  },
+  "golem_1_w": {
+    "file": "golem_1_w.webp",
+    "frames": 1,
+    "w": 112,
+    "h": 142
+  },
+  "golem_2": {
+    "file": "golem_2.webp",
+    "frames": 1,
+    "w": 284,
+    "h": 308
+  },
+  "golem_2_w": {
+    "file": "golem_2_w.webp",
+    "frames": 1,
+    "w": 93,
+    "h": 118
+  },
+  "golem_3": {
+    "file": "golem_3.webp",
+    "frames": 1,
+    "w": 268,
+    "h": 308
+  },
+  "golem_3_w": {
+    "file": "golem_3_w.webp",
+    "frames": 1,
+    "w": 83,
+    "h": 121
+  }
+}

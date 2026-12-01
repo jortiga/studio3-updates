@@ -1,0 +1,159 @@
+<!doctype html>
+<html lang="en">
+<head>
+<meta charset="utf-8">
+<script>if (!/\/$|\.html$/.test(location.pathname)) location.replace(location.pathname + '/' + location.search);</script>
+<script>/* ?reset in the link wipes this game's saves (all localStorage of this site) once, then reloads without it: a clean new-player start for testing */
+if (/[?&]reset(&|=|$)/.test(location.search)) { try { localStorage.clear(); sessionStorage.clear(); } catch (e) {} location.replace(location.pathname + location.search.replace(/([?&])reset(=[^&]*)?&?/, '$1').replace(/[?&]$/, '')); }</script>
+<meta name="viewport" content="width=device-width,initial-scale=1,maximum-scale=1,user-scalable=no,viewport-fit=cover">
+<meta name="theme-color" content="#05070d">
+<title>Runebound Depths</title>
+<link rel="stylesheet" href="fonts/fonts.css">
+<link rel="stylesheet" href="style.css">
+<link rel="stylesheet" href="theme-arcane.css">
+<style id="noselect">/* phones: a double tap must never select text, show the iOS callout or zoom the page */
+html, body, body * { -webkit-user-select: none; user-select: none; -webkit-touch-callout: none; -webkit-tap-highlight-color: transparent; }
+img, canvas { -webkit-user-drag: none; }
+input, textarea, [contenteditable] { -webkit-user-select: text; user-select: text; }
+html, body { touch-action: manipulation; }</style>
+<script id="audiofix">/* iOS leaves WebAudio "interrupted" after an app switch, or "running" but silent after Home:
+   wake every AudioContext when the app is visible again, and on the first touch after coming back
+   suspend + resume it, which restarts the audio output */
+(() => { const AC = window.AudioContext || window.webkitAudioContext; if (!AC) return; const all = window.__audioCtxs = []; let kick = false;
+  function Ctx(...a) { const c = new AC(...a); all.push(c); return c; } Ctx.prototype = AC.prototype;
+  window.AudioContext = Ctx; if (window.webkitAudioContext) window.webkitAudioContext = Ctx;
+  const wake = () => { for (const c of all) if (c.state !== 'running' && c.state !== 'closed') c.resume().catch(() => {}); };
+  const tap = () => { if (!kick) return wake(); kick = false;
+    for (const c of all) if (c.state !== 'closed') c.suspend().then(() => c.resume()).catch(() => c.resume().catch(() => {})); };
+  document.addEventListener('visibilitychange', () => { if (document.hidden) kick = true; else setTimeout(wake, 300); });
+  addEventListener('pagehide', () => { kick = true; });
+  for (const ev of ['pointerdown', 'touchend', 'click', 'keydown']) addEventListener(ev, tap, { capture: true, passive: true });
+  if (/[?&]adbg/.test(location.search)) { // ?adbg: show each AudioContext's state, the music log and audio load errors on screen
+    window.__musicLog = []; const errs = [], w = console.warn.bind(console);
+    console.warn = (...a) => { if (/^(music|sfx|audio)/.test(String(a[0]))) errs.push(a.map(String).join(' ').slice(0, 90)); w(...a); };
+    addEventListener('load', () => {
+      const d = document.createElement('div'); d.style.cssText = 'position:fixed;left:0;bottom:0;z-index:99999;background:#000c;color:#0f0;font:12px monospace;padding:4px;pointer-events:none;white-space:pre';
+      document.body.appendChild(d); const log = [];
+      document.addEventListener('visibilitychange', () => log.push((document.hidden ? 'hide ' : 'show ') + all.map(c => c.state).join(',')));
+      setInterval(() => { d.textContent = all.map((c, i) => `ctx${i} ${c.state} t=${c.currentTime.toFixed(1)} sr=${c.sampleRate}`).join('\n') + '\nloaded ' + JSON.stringify(window.__audioLoaded || null)
+        + '\n' + window.__musicLog.slice(-6).join('\n') + '\n' + errs.slice(-5).join('\n') + '\n' + log.slice(-4).join('\n'); }, 300);
+    });
+  }
+})();</script>
+<script>
+  // first visit (or ?prologue): boot drops straight into the game, so don't offer a PLAY button (or load the menu art) while it loads
+  (function () { let m = null, run = null; try { m = JSON.parse(localStorage.getItem('rbd_meta_v1')); run = localStorage.getItem('rbd_run_v1'); } catch (e) { /* no storage */ }
+    const first = !m || (!(m.stats && m.stats.runs) && !m.tutDone && !run);
+    if ((first || /[?&]prologue/.test(location.search)) && !/[?&](auto|bench)/.test(location.search)) document.documentElement.classList.add('autostart', 'noart'); })();
+  // landscape layout + UI scale before the first style pass (see main.js LAND), so the menu fetches only its own orientation's art
+  if (innerWidth > innerHeight * 1.1) { const d = document.documentElement; d.classList.add('land'); d.style.setProperty('--lz', Math.min(1.7, Math.max(1, innerHeight / 640)).toFixed(3)); }
+  // the menu stays invisible until main.js has filled it in (save, daily banner, labels), the fonts are in and the text fit has run, so no
+  // placeholder ever flashes (window.__titleReady below); a 20 s fallback so a failed boot never leaves a blank screen
+  if (!document.documentElement.classList.contains('autostart')) { document.documentElement.classList.add('tpend'); setTimeout(() => document.documentElement.classList.remove('tpend'), 5000); } /* safety: never a menu without buttons (20 s left a blank menu after an app live update reload) */
+  // fetch the game's modules and Pip alongside main.js instead of one after another; the rest of the art streams in during his fall (main.js loadSheets)
+  for (const [rel, as, u] of [['modulepreload', '', 'vendor/three.module.min.js'], ['modulepreload', '', 'arcana.js'], ['modulepreload', '', 'monet.js'], ['modulepreload', '', 'durable.js'], ['preload', 'image', 'sprites/wizard.png']]) {
+    const l = document.createElement('link'); l.rel = rel; if (as) l.as = as; l.href = u; document.head.appendChild(l); }
+</script>
+<script id="nozoom">/* iOS still allows pinch and double-tap zoom in some cases: block them; game taps are unaffected */
+document.addEventListener('gesturestart', (e) => e.preventDefault());
+document.addEventListener('dblclick', (e) => e.preventDefault(), { passive: false });</script>
+<script src="ad-ids.js"></script>
+<script src="ads.js"></script>
+<script src="updater.js"></script>
+<script src="analytics.js"></script>
+</head>
+<body>
+<div id="app">
+  <div id="view"></div>
+  <canvas id="fx"></canvas>
+  <div id="vignette"></div>
+  <div id="hurt"></div>
+  <div id="low"></div>
+  <div id="hud" class="hidden">
+    <button id="vermBtn" class="hidden" aria-label="Vermilion"><img src="icons/u.verdict.webp" alt=""><b class="tm"></b><kbd>V</kbd></button>
+    <div id="top">
+      <div id="left">
+        <div id="hearts"></div>
+        <div id="stats"><span id="pauseBtn">≡</span><span class="ico" id="coinIco"></span><span id="coins">0</span><span id="floorLbl">FLOOR 1</span></div>
+      </div>
+      <div id="right"><canvas id="minimap" width="96" height="96"></canvas></div>
+    </div>
+    <div id="bossbar" class="hidden"><div id="bossname">KING GLOOP</div><div id="bossfill"></div></div>
+    <div id="toast"></div>
+    <div id="banner"></div>
+    <div id="spells"></div>
+    <div id="stick"><div id="knob"></div></div>
+  </div>
+  <div id="flash"></div>
+  <div id="fade"></div>
+  <div id="cards" class="hidden"><h2 id="cardsTitle">ROOM CLEARED</h2><div id="cardRow"></div></div>
+  <div id="title" class="screen">
+    <div id="titleBg"><i class="art"></i><i class="shade"></i><div class="embers"><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i><i></i></div><div id="titleFairy" class="hidden"><img alt=""></div></div>
+    <h1><img id="titleLogo" data-src="sprites/title_logo.webp" alt="Runebound Depths"></h1>
+    <script>/* first visit: the logo waits until the prologue's art is in (main.js loadSheets) */ { const l = document.getElementById('titleLogo'); if (!document.documentElement.classList.contains('autostart')) l.src = l.dataset.src; }</script>
+    <p class="sub">Your spells cast themselves. You just have to survive.</p>
+    <div id="titleCorner"><button id="btnMute" class="rbtn" aria-label="Sound on/off"><svg viewBox="0 0 24 24" aria-hidden="true"><path class="spk" d="M3 9h4l5-4v14l-5-4H3z"/><path class="on" d="M15.5 8.5a5 5 0 0 1 0 7M18 6a8.5 8.5 0 0 1 0 12"/><path class="off" d="M16 9l5 6M21 9l-5 6"/></svg></button></div>
+    <div id="titleWiz"><canvas id="titleFx"></canvas><div class="aura"></div><img src="sprites/wizard.png" alt=""><div class="shadow"></div></div>
+    <div id="dailyCard"></div>
+    <button id="btnTrack" class="hidden"></button>
+    <div id="titleSide"><button id="btnSanctum" class="sideBtn"><i><img src="icons/menu_sanctum.webp" alt=""></i><span>SANCTUM</span></button><button id="btnCodex" class="sideBtn"><i><img src="icons/menu_codex.webp" alt=""></i><span>CODEX</span></button><button id="btnFairies" class="sideBtn"><i><img src="icons/menu_fairies.webp" alt=""></i><span>FAIRIES</span><b class="cnt"></b></button></div>
+    <div id="titleBtns"><button id="btnContinue" class="big hidden"></button><button id="btnPlay" class="big"></button></div>
+    <p id="autoLoad">LOADING...</p>
+    <p id="best"></p>
+    <script>/* the title's Daily Dungeon banner and big buttons: every line stays on one line, shrinking its font until it fits */
+    (() => { const host = document.getElementById('dailyCard'), btns = document.getElementById('titleBtns');
+      const fit = () => { for (const el of document.querySelectorAll('#dailyCard .dcard > div > small, #dailyCard .dcard > div > b, #titleBtns button')) { el.style.fontSize = ''; let s = parseFloat(getComputedStyle(el).fontSize), n = 0;
+        while (el.scrollWidth > el.clientWidth + 0.5 && s > 8 && n++ < 40) { s -= 0.5; el.style.fontSize = s + 'px'; } } };
+      // (the Daily Dungeon moved into the run: the left HUD column's DAILY button; #dailyCard stays empty-hidden on the title)
+      const mo = new MutationObserver(fit); mo.observe(host, { childList: true }); mo.observe(btns, { childList: true, subtree: true, characterData: true }); addEventListener('resize', fit);
+      if (document.fonts) document.fonts.ready.then(fit);
+      // called by main.js boot right after its first renderTitle(): wait for the fonts (at most ~600 ms) and the menu's images (the painted
+      // frame kit, icons, the Daily boss; at most ~2.5 s in all), fit the text, then fade the menu in
+      window.__titleReady = () => { const d = document.documentElement; window.__titleReadyAt = performance.now(); if (!d.classList.contains('tpend')) return;
+        const cap = (p, ms) => Promise.race([p, new Promise((r) => setTimeout(r, ms))]);
+        const img = (i) => (i.complete && i.naturalWidth ? null : new Promise((r) => { i.addEventListener('load', r, { once: true }); i.addEventListener('error', r, { once: true }); }));
+        const kit = ['banner', 'btn_gold', 'btn_purple', 'arch', 'round', 'gem'].map((n) => { const i = new Image(); i.src = 'ui/' + n + '.webp'; return img(i); });
+        Promise.all([cap(document.fonts ? document.fonts.ready : null, 600), cap(Promise.all([...kit, ...[...document.querySelectorAll('#title img[src]')].map(img)]), 2500)])
+          .then(() => { fit(); const show = () => d.classList.remove('tpend'); requestAnimationFrame(show); setTimeout(show, 250); }); }; })();</script>
+  </div>
+  <div id="fairies" class="screen panel hidden">
+    <div class="topbar"><button class="back">‹ BACK</button></div>
+    <h2>FAIRIES</h2><p class="beast">Beat the Daily Dungeon's boss and it follows you as a fairy, casting its own attack. One at a time.</p>
+    <p id="fairyCount" class="beast"></p><div id="fairyList"></div>
+  </div>
+  <div id="over" class="screen hidden">
+    <h1 id="overTitle">YOU FELL</h1>
+    <div id="overPanel"><i class="ovGem"></i><div id="overStats"></div></div>
+    <div class="menu"><button id="btnAgain" class="big">PLAY AGAIN</button><button id="btnSanctum2">SANCTUM</button><button id="btnMainMenu">BACK TO MAIN MENU</button></div>
+  </div>
+  <div id="reveal" class="screen hidden"></div>
+  <div id="dungeons" class="screen panel hidden">
+    <div class="topbar"><button class="back">‹ BACK</button></div>
+    <h2>CHOOSE YOUR DUNGEON</h2><p class="beast">The whole run takes place there.</p>
+    <div id="dungeonList"></div>
+  </div>
+  <div id="sanctum" class="screen panel hidden">
+    <div class="topbar"><button class="back">‹ BACK</button><span id="shardBal" class="balpill"></span></div>
+    <div class="tabs"><button data-tab="vault" class="on">CHARACTER</button><button data-tab="ups">UPGRADES</button><button data-tab="store">STORE</button></div>
+    <div class="hidden"><div id="heroList"></div></div>
+    <div class="tab hidden" data-tab="store"><div id="storeList" style="width:100%"></div></div>
+    <div class="tab hidden" data-tab="ups"><div id="upgList"></div></div>
+    <div class="hidden"><div id="startList"></div><div id="elList"></div></div>
+    <div class="tab" data-tab="vault"><p class="beast">Keep one item each time you die. Every run starts wearing what is equipped here.</p><div id="charStats" style="width:100%"></div><div id="vaultList"></div></div>
+  </div>
+  <div id="codex" class="screen panel hidden">
+    <div class="topbar"><button class="back">‹ BACK</button></div>
+    <h2>CODEX</h2><div id="records" class="sumgrid"></div><p id="codexCount"></p><div id="codexBody"></div>
+  </div>
+  <div id="statsScr" class="screen panel hidden">
+    <div class="topbar"><button class="back">‹ BACK</button></div>
+    <h2>LIFETIME STATS</h2><div id="statList" class="sumgrid"></div>
+  </div>
+  <div id="pause" class="screen panel hidden">
+    <div class="topbar"><button class="tbtn" id="btnResume">‹ RESUME</button><button class="tbtn" id="btnSaveExit">SAVE &amp; EXIT</button><button class="tbtn quit" id="btnQuit">GIVE UP</button></div>
+    <h2 id="buildTitle">YOUR BUILD</h2><div id="buildList"></div>
+  </div>
+</div>
+<script type="module" src="main.js"></script>
+</body>
+</html>

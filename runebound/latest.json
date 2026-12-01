@@ -1,6 +1,9 @@
 {
- "stamp": 202611260430,
+ "stamp": 202612012252,
  "minNative": "1.1.7",
- "url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/runebound/www-202611260430.zip",
- "sha256": "222a714c510f0ae5a70add6071b9b9b57052fad877bd10359f18ad341a9c1b98"
+ "url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/runebound/www-202612012252.zip",
+ "sha256": "163ed5132b31f8247bd0f5ba9e87eb62d9445fd871c6677ef94c9faad1dfe9ce",
+ "zipBytes": 14878668,
+ "bytes": 1277511,
+ "manifestUrl": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/runebound/m-202612012252.json"
 }
