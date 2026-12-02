@@ -1,5 +1,5 @@
 {
- "stamp": 202611232130,
+ "stamp": 202612020021,
  "minNative": "1.0.0",
  "manifest": [
   {
@@ -9,13 +9,13 @@
   },
   {
    "file_name": "ads.js",
-   "file_hash": "884efb6063f73e35570b847f829ffc0237118d8e8abaca8710958b399689cd72",
-   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/884efb6063f73e35570b847f829ffc0237118d8e8abaca8710958b399689cd72"
+   "file_hash": "856bee48d8a547958918eda98d49777029ff68e7124567ccb5806a3a887681db",
+   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/856bee48d8a547958918eda98d49777029ff68e7124567ccb5806a3a887681db"
   },
   {
    "file_name": "analytics.js",
-   "file_hash": "2f45dac66c6382b0c2d064dabe0345f694b1b179ba2225a241ac01039721d7b2",
-   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/2f45dac66c6382b0c2d064dabe0345f694b1b179ba2225a241ac01039721d7b2"
+   "file_hash": "1b16fdad298657d499f2dc4362713ffc796ce4e1e13784355e722fb7d49a0a36",
+   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/1b16fdad298657d499f2dc4362713ffc796ce4e1e13784355e722fb7d49a0a36"
   },
   {
    "file_name": "art/area_a.webp",
@@ -2919,8 +2919,8 @@
   },
   {
    "file_name": "bundle.json",
-   "file_hash": "e9d342544b13e2c372eee42ea0bd6e9486b8f425f5785441257724b84e0b16b3",
-   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/e9d342544b13e2c372eee42ea0bd6e9486b8f425f5785441257724b84e0b16b3"
+   "file_hash": "642097c503025efa8611164f0b9c4daef258a9b7cd5fc4a77cb36abd56652a7e",
+   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/642097c503025efa8611164f0b9c4daef258a9b7cd5fc4a77cb36abd56652a7e"
   },
   {
    "file_name": "car3d.js",
@@ -3809,8 +3809,8 @@
   },
   {
    "file_name": "updater.js",
-   "file_hash": "62b33062880d6ab775f5713d9e253b54e1c30c036332b6a3a5bb0d09fad85a46",
-   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/62b33062880d6ab775f5713d9e253b54e1c30c036332b6a3a5bb0d09fad85a46"
+   "file_hash": "20320b60d6acbbfe9804bb1cbfb7ba1eb316818a097706db874ec531d44a8e06",
+   "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/20320b60d6acbbfe9804bb1cbfb7ba1eb316818a097706db874ec531d44a8e06"
   },
   {
    "file_name": "vendor/engine-sim/character.js",
@@ -3907,5 +3907,6 @@
    "file_hash": "8b2b103b8a20a859842df85be5cea4aab35505653b92c7dc572779c385c4daf2",
    "download_url": "https://raw.githubusercontent.com/jortiga/studio3-updates/main/grantoretto/f/8b2b103b8a20a859842df85be5cea4aab35505653b92c7dc572779c385c4daf2"
   }
- ]
+ ],
+ "bytes": 42969
 }
