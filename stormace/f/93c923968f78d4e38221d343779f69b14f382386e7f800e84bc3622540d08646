@@ -1,0 +1,158 @@
+/* Runebound's dark arcane look (../rougulike/game/theme-arcane.css) mapped onto Cloudbreaker's screens: night-black
+   and indigo plates with cut corners, violet glow, serif type. Remove this file's <link> to go back to the old style. */
+:root {
+  --night: #07060f; --plate: #110d22; --plate-2: #1a1433; --rune: #3b2a6e; --rune-l: #6b4fc4; --line: #05040c;
+  --glow: #a07bff; --glow-l: #d6c4ff; --cyan: #6fe3ff; --ink: #ece6ff; --dim: #9a90c0; --gold: #f0c36a; --ember: #ff7a3a;
+  --cut: polygon(10px 0, calc(100% - 10px) 0, 100% 10px, 100% calc(100% - 10px), calc(100% - 10px) 100%, 10px 100%, 0 calc(100% - 10px), 0 10px);
+  --cut-s: polygon(6px 0, calc(100% - 6px) 0, 100% 6px, 100% calc(100% - 6px), calc(100% - 6px) 100%, 6px 100%, 0 calc(100% - 6px), 0 6px);
+}
+html, body { background: #000 !important; }
+html, body, .screen, .card p, .upg p, .ship p, .sub, .help, .sumgrid, #toast small, #banner small, .menu button small,
+#weapons small, #cards p, #bossbar .imm, .ad-box p, .chip {
+  font-family: "Alegreya Sans", Georgia, serif !important; font-weight: 700; }
+h2, h3, h4, button, #dist, #banner, #toast, #bossname, .card h3, .card .tag, #lvl, #best, #weapons span, .balpill, .ship b, .upg h4, .ad-box b, #coins {
+  font-family: "Cormorant SC", Georgia, serif !important; font-weight: 700 !important; }
+
+/* ---------- screens ---------- */
+.screen { background:
+  radial-gradient(ellipse at 50% 30%, rgba(90,50,180,.28), transparent 60%),
+  radial-gradient(ellipse at 50% 100%, rgba(140,40,20,.22), transparent 55%),
+  linear-gradient(rgba(7,6,15,.82), rgba(4,3,10,.96)) !important; }
+#title { background: linear-gradient(rgba(4,3,10,.15), rgba(4,3,10,.05) 40%, rgba(4,3,10,.85)), #07060f var(--bg, none) center / cover no-repeat !important; }
+.panel { background: linear-gradient(rgba(9,7,20,.97), rgba(5,4,12,.99)) !important; }
+.logo h1, #over h1 { font-family: "Cinzel Decorative", serif !important; font-weight: 700 !important; letter-spacing: 2px !important; line-height: 1.08 !important;
+  font-size: 40px !important; color: var(--glow-l) !important; -webkit-text-stroke: 0 !important;
+  text-shadow: 0 0 2px #fff, 0 0 18px rgba(160,123,255,.8), 0 0 46px rgba(255,122,58,.35), 0 3px 0 #120a2a !important; }
+.logo h1 span { color: #fff !important; font-size: 36px !important; }
+.sub { color: var(--dim) !important; text-shadow: 0 2px 0 #000 !important; }
+.help { color: var(--dim) !important; text-shadow: 0 2px 0 #000 !important; }
+#best { color: var(--gold) !important; letter-spacing: 2px; text-shadow: 0 0 10px rgba(240,195,106,.5), 0 2px 0 #000 !important; }
+.panel h2, #cards h2 { color: var(--glow-l) !important; letter-spacing: 5px !important; font-size: 28px !important; -webkit-text-stroke: 0 !important;
+  text-shadow: 0 0 14px rgba(160,123,255,.7), 0 2px 0 #000 !important; }
+/* a rune divider under every heading */
+.panel h2::after, #cards h2::after { content: "✦"; display: block; margin: 6px auto 0; width: 80%; font-size: 10px; color: var(--glow); letter-spacing: 0;
+  background: linear-gradient(90deg, transparent, var(--rune-l) 30%, transparent 45%, transparent 55%, var(--rune-l) 70%, transparent) center / 100% 1px no-repeat; text-shadow: 0 0 8px var(--glow); }
+.panel h3 { color: var(--dim) !important; letter-spacing: 4px !important; font-size: 15px !important; }
+
+/* ---------- buttons: etched plates that glow ---------- */
+.menu button, .back, .tbtn, .small, .upg button, .ship button, #pauseBtn {
+  clip-path: var(--cut); border: 0 !important; border-radius: 0 !important; color: var(--glow-l) !important; letter-spacing: 3px !important;
+  background: linear-gradient(var(--plate-2), var(--plate)) !important; text-shadow: 0 0 10px rgba(160,123,255,.6) !important;
+  box-shadow: inset 0 0 0 1px var(--rune), inset 0 0 18px rgba(107,79,196,.25) !important; transition: transform .08s, filter .15s; }
+.menu button { font-size: 19px !important; }
+.menu button:active, .back:active, .tbtn:active, .small:active, .upg button:active, .ship button:active { transform: scale(.97); }
+.menu button.big { color: #fff !important; font-size: 24px !important;
+  background: linear-gradient(#4a2a9a, #2a1660 60%, #1a0c40) !important;
+  box-shadow: inset 0 0 0 1px var(--glow), inset 0 0 24px rgba(160,123,255,.55) !important; text-shadow: 0 0 12px #fff, 0 0 22px var(--glow) !important;
+  animation: pulseGlow 2.4s ease-in-out infinite; }
+@keyframes pulseGlow { 50% { filter: brightness(1.25) drop-shadow(0 0 10px rgba(160,123,255,.7)); } }
+#btnRevive { background: linear-gradient(#1f5a3a, #0f3020) !important; box-shadow: inset 0 0 0 1px #5fe08a, inset 0 0 24px rgba(95,224,138,.4) !important; }
+.tbtn.quit { background: linear-gradient(#5a1424, #300a14) !important; box-shadow: inset 0 0 0 1px #c04060 !important; color: #ffc8d4 !important; }
+.ship button.buy { background: linear-gradient(#4a2a9a, #2a1660) !important; box-shadow: inset 0 0 0 1px var(--glow) !important; }
+.upg button:disabled, .ship button:disabled { opacity: 1 !important; color: #4e4670 !important; box-shadow: inset 0 0 0 1px #241c40 !important; background: #0c0a18 !important; text-shadow: none !important; }
+#pauseBtn { letter-spacing: 0 !important; }
+
+/* ---------- plates: cards, tiles, panels ---------- */
+.card, .upg, .ship, .plate, .chip, .ad-box, #weapons span {
+  clip-path: var(--cut-s); border: 0 !important; border-radius: 0 !important;
+  background: linear-gradient(var(--plate-2), var(--plate)) !important;
+  box-shadow: inset 0 0 0 1px var(--rune), inset 0 0 22px rgba(60,30,130,.35) !important; }
+.card { position: relative; padding-left: 18px !important; }
+.card::before { content: ""; position: absolute; left: 0; top: 0; bottom: 0; width: 4px; background: var(--c, var(--glow)); box-shadow: 0 0 12px var(--c, var(--glow)); }
+.card:active, .ship.cur { box-shadow: inset 0 0 0 1px var(--c, var(--glow)), inset 0 0 26px rgba(160,123,255,.35) !important; }
+.card h3 { color: #fff !important; letter-spacing: 1px !important; font-size: 21px !important; text-shadow: 0 0 10px rgba(160,123,255,.5) !important; }
+.card .tag { color: var(--c, var(--glow)) !important; letter-spacing: 2px !important; font-size: 12px !important; text-shadow: 0 0 8px var(--c, var(--glow)); }
+.card p, .upg p, .ship p { color: var(--dim) !important; }
+.card .ci, .upg .ci, .chip .ci { clip-path: var(--cut-s); border: 0 !important; border-radius: 0 !important;
+  box-shadow: inset 0 0 0 1px var(--c, var(--rune-l)) !important; background-color: #080614 !important; }
+.card.epic { box-shadow: inset 0 0 0 1px #d79bff, inset 0 0 30px rgba(215,155,255,.3) !important; }
+.card.relic { box-shadow: inset 0 0 0 1px var(--gold), inset 0 0 30px rgba(240,195,106,.25) !important; }
+.card.relic::before { background: var(--gold); box-shadow: 0 0 14px var(--gold); }
+.card.relic .tag, .card.relic h3 { color: var(--gold) !important; text-shadow: 0 0 10px rgba(240,195,106,.6) !important; }
+.ship.cur { box-shadow: inset 0 0 0 1px var(--gold), inset 0 0 24px rgba(240,195,106,.25) !important; }
+.upg h4, .ship b { color: var(--ink) !important; font-size: 17px !important; }
+.pips i { background: #231a44 !important; } .pips i.on { background: var(--glow) !important; box-shadow: 0 0 8px var(--glow) !important; }
+.sumgrid { color: var(--dim) !important; } .sumgrid b { color: var(--glow-l) !important; }
+.sumgrid .gold { color: var(--gold) !important; } .sumgrid .new { color: #9dffb0 !important; }
+.chip small { color: var(--gold) !important; }
+.ad-box b { color: var(--glow-l) !important; }
+
+/* ---------- in-game HUD ---------- */
+#dist { color: var(--ink); letter-spacing: 2px !important; text-shadow: 0 0 10px rgba(160,123,255,.6), 0 2px 0 #000 !important; }
+#sector { font-family: "Cormorant SC", serif !important; color: var(--gold) !important; letter-spacing: 3px !important; font-size: 12px !important; }
+#coins { color: var(--gold) !important; text-shadow: 0 0 8px rgba(240,195,106,.5), 0 2px 0 #000 !important; }
+#xpbar i { background: linear-gradient(90deg, #6b4fc4, #d6c4ff) !important; box-shadow: 0 0 8px var(--glow); }
+#lvl { color: var(--glow-l) !important; }
+#weapons span { color: var(--glow-l); text-shadow: 0 0 8px rgba(160,123,255,.5) !important; background: linear-gradient(rgba(26,20,51,.88), rgba(17,13,34,.88)) !important; }
+#banner { color: #fff !important; letter-spacing: 7px !important; -webkit-text-stroke: 0 !important;
+  text-shadow: 0 0 2px #fff, 0 0 22px rgba(255,90,60,.9), 0 3px 0 #000 !important; }
+#banner small { color: var(--gold) !important; letter-spacing: 4px !important; text-shadow: 0 0 10px rgba(240,195,106,.6) !important; }
+#toast { color: var(--glow-l) !important; text-shadow: 0 0 12px rgba(160,123,255,.8), 0 2px 0 #000 !important; }
+#bossname { color: #ffd0d0 !important; letter-spacing: 4px !important; text-shadow: 0 0 12px rgba(255,80,60,.7), 0 2px 0 #000 !important; }
+#bosstrack { border: 0 !important; border-radius: 0 !important; background: #1a0808 !important; box-shadow: inset 0 0 0 1px #6a2018 !important; }
+#bossfill { background: linear-gradient(#ff6a3a, #b0201a) !important; box-shadow: 0 0 10px rgba(255,90,40,.6); }
+
+/* ---------- Runebound-style flow: card pick, pause, game over ---------- */
+#cards { overflow-y: auto; justify-content: flex-start; padding: calc(18px + env(safe-area-inset-top)) 14px calc(18px + env(safe-area-inset-bottom)); touch-action: pan-y;
+  transition: opacity .17s, transform .17s; }
+#cards > * { flex-shrink: 0; }
+#cards h2 { margin-top: auto; }
+#cardBuild { margin-bottom: auto; }
+#cards.out { opacity: 0; transform: scale(1.04); pointer-events: none; }
+#cards.lock .card { opacity: .55; filter: saturate(.6); }
+.card { min-height: 78px; }
+.card .kc, #btnReroll .kc { display: none; }
+@media (hover: hover) and (pointer: fine) {
+  .card .kc, #btnReroll .kc { display: inline-block; }
+  .card .kc { position: absolute; right: 10px; top: 8px; }
+}
+.kc { font: 700 12px "Cormorant SC", serif; color: var(--glow-l); padding: 1px 7px; margin-left: 8px; background: #0a0818; box-shadow: inset 0 0 0 1px var(--rune-l); clip-path: var(--cut-s); letter-spacing: 0; }
+.card:focus-visible, button:focus-visible { outline: 2px solid var(--gold); outline-offset: 2px; }
+#btnReroll { min-height: 44px; min-width: 150px; }
+#btnReroll b { color: var(--gold); margin-left: 4px; }
+#cardBuild, #overBuild { width: 100%; max-width: 400px; margin-top: 6px; }
+#overBuild { margin: 12px 0 4px; }
+#cardBuild h3, #overBuild h3 { margin: 8px 0 6px; font-size: 13px; letter-spacing: 4px; color: var(--dim); }
+#cardBuild .chip, #overBuild .chip { font-size: 12px; }
+.chip.up { box-shadow: inset 0 0 0 1px var(--glow), 0 0 10px rgba(160,123,255,.55) !important; }
+.chip.rel { box-shadow: inset 0 0 0 1px var(--gold) !important; }
+#over { justify-content: flex-start; overflow-y: auto; touch-action: pan-y; padding-top: calc(28px + env(safe-area-inset-top)); }
+#over > * { flex-shrink: 0; }
+#over .menu { margin-top: auto; padding-top: 12px; }
+#confirm { position: fixed; inset: 0; z-index: 60; display: flex; align-items: center; justify-content: center; background: rgba(2,1,6,.82); padding: 16px; }
+#confirm.hidden { display: none; }
+#confirm .plate { width: min(340px, 100%); padding: 18px 16px; text-align: center; }
+#confirm h3 { margin: 0 0 8px; font-size: 20px; color: var(--glow-l); letter-spacing: 3px; }
+#confirm p { margin: 0 0 14px; color: var(--dim); font-size: 14px; }
+#confirm .row { display: flex; gap: 10px; justify-content: center; } #confirm .tbtn { flex: 1; min-height: 44px; }
+.tbtn, .small, .menu button { min-height: 44px; }
+#overBuild { box-sizing: border-box; padding: 0 12px; }
+
+/* ---------- ads + daily reward (Runebound-style plates, no new art) ---------- */
+#btnDaily { position: relative; } #btnDaily small { color: var(--dim) !important; opacity: 1 !important; letter-spacing: 1px; }
+#btnDaily.ready { color: var(--gold) !important; box-shadow: inset 0 0 0 1px var(--gold), inset 0 0 18px rgba(240,195,106,.25) !important; }
+#btnDaily.ready small { color: var(--glow-l) !important; }
+.dot { display: inline-block; width: 10px; height: 10px; margin-left: 8px; border-radius: 50%; background: var(--ember); box-shadow: 0 0 8px var(--ember); vertical-align: middle; animation: dotPulse 1.4s ease-in-out infinite; }
+@keyframes dotPulse { 50% { transform: scale(1.35); opacity: .7; } }
+#dailyPop { z-index: 49; padding: 14px; }
+.ad-overlay .menu { width: 100%; margin-top: 12px; }
+.dl-box { width: min(360px, 100%) !important; padding: 16px 12px 14px !important; }
+.dl-box > b { font-size: 24px !important; letter-spacing: 4px; color: var(--gold) !important; }
+.dl-box > p { margin: 4px 0 10px; color: var(--dim); font-size: 15px; } .dl-box > p.dl-got { color: var(--gold); font-size: 18px; text-shadow: 0 0 10px rgba(240,195,106,.5); }
+.dl-box .dl-nx { margin: 10px 0 0; color: var(--glow-l); }
+.dl-grid { display: grid; grid-template-columns: repeat(4, 1fr); gap: 6px; }
+.dl-t { position: relative; display: flex; flex-direction: column; align-items: center; gap: 1px; padding: 6px 2px 5px; clip-path: var(--cut-s); background: linear-gradient(var(--plate-2), var(--plate)); box-shadow: inset 0 0 0 1px var(--rune); }
+.dl-t small { font-size: 11px; letter-spacing: 1px; color: var(--dim); } .dl-t b { color: var(--ink); font-size: 17px; } .dl-t em { font: 700 10px "Alegreya Sans", sans-serif; color: var(--glow-l); font-style: normal; }
+.dl-t .ico { width: 22px; height: 22px; } .dl-t u { position: absolute; top: 2px; right: 6px; color: #9dffb0; text-decoration: none; font-size: 13px; }
+.dl-t.done { opacity: .55; } .dl-t.now { box-shadow: inset 0 0 0 1px var(--gold), 0 0 12px rgba(240,195,106,.45); } .dl-t.now b { color: var(--gold); }
+.dl-t.last { grid-column: span 2; box-shadow: inset 0 0 0 1px var(--glow); }
+.menu .dl-ad { background: linear-gradient(#1f5a3a, #0f3020) !important; box-shadow: inset 0 0 0 1px #5fe08a, inset 0 0 24px rgba(95,224,138,.4) !important; color: #dfffe9 !important; }
+#freeRow { display: flex; align-items: center; gap: 10px; width: min(400px, 92%); margin: 6px auto 4px; padding: 8px 10px; box-sizing: border-box; text-align: left; }
+#freeRow > div { flex: 1; } #freeRow b { color: var(--gold); letter-spacing: 3px; font-size: 16px; } #freeRow p { margin: 0; color: var(--dim); font-size: 13px; }
+#freeRow .tbtn { min-width: 96px; }
+#notice { position: fixed; left: 50%; top: calc(14px + env(safe-area-inset-top)); transform: translate(-50%, -140%); z-index: 80; width: min(340px, 90%); padding: 10px 14px; text-align: center; pointer-events: none; opacity: 0; transition: transform .25s, opacity .25s; }
+#notice.show { transform: translate(-50%, 0); opacity: 1; }
+#notice b { display: block; color: var(--gold); letter-spacing: 3px; font-size: 16px; } #notice small { display: block; color: var(--dim); font: 700 13px "Alegreya Sans", sans-serif; margin-top: 2px; }
+
+/* health + shield live under the plane now (drawPlaneBars in main.js) */
+#left{visibility:hidden;pointer-events:none} /* keep its grid cell: display:none collapsed the 3-column top bar (distance slid left, coins + pause into the middle) */

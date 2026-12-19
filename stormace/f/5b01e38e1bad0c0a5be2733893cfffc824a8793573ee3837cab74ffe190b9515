@@ -1,0 +1,163 @@
+/* Studio 3 reminders (MOBILE_PERFORMANCE.md section 5e): LOCAL notifications for every store game. No server, no account.
+   Master copy: tools/web/notify.js. Each app copies it to its own web-src/ and build_www.py loads it with
+   <script src="notify.js">, store apps only. Portal builds list notify.js under "drop", and it does nothing unless
+   Capacitor.isNativePlatform() and the @capacitor/local-notifications plugin is in the native build.
+
+   Game code (always guarded: the file is missing on the web):
+     window.S3N.boot()                     -> Promise<'granted'|'denied'|'unsupported'>. THE ASK (user 2026-12-02, 5h): starts by
+                                              itself at boot, so games only read the answer. Waits until the app is active and on
+                                              screen, and (iOS, when ads.js defined window.S3ATT) for the tracking answer first:
+                                              never two prompts at once. Asked once (the OS won't show it again).
+     window.S3N.ask()                      -> Promise<'granted'|'denied'|'unsupported'|'unanswered'>. The raw ask (boot() uses it).
+                                              'unanswered' = the OS dropped the request (app not active): nothing is remembered.
+     window.S3N.plan([{key,at,body,title?,extra?}], opts)
+                                          -> Promise<{scheduled, reason}>. "Things that become ready": at = epoch ms.
+                                              Replaces the previous plan every call, so call it again whenever a timer
+                                              changes (launch, resume, claim, spend). Items already ready are skipped.
+     window.S3N.comeback([{days,body}])    -> Promise. "Come back" reminders N days after the LAST launch (each launch
+                                              pushes them out). Use for games that have no timers.
+     window.S3N.clear()                    -> cancel everything of ours (log out, player turned reminders off).
+     window.addEventListener('s3n:tap', e => e.detail.extra)   the player opened the app from a reminder.
+   Rules baked in (so no game can annoy players):
+     - nothing is shown 21:00-09:00 local: it moves to 09:00;
+     - ready items within 3 h of each other become ONE notification (title + bodies joined with " · ");
+     - at most one notification per local day (a second one moves to the next day, 10:00);
+     - nothing is scheduled without OS permission, and nothing asks for it except S3N.ask();
+     - opening the app clears delivered notifications and the icon badge.
+   Options for plan(): { title: game name (window.S3A_APP / document.title), quiet: [21, 9], mergeMs: 3 h }.
+   Events logged to analytics when window.S3A exists: notif_ask {result}, notif_open. */
+(function () {
+  var C = window.Capacitor, native = !!(C && C.isNativePlatform && C.isNativePlatform());
+  var LN = native && C.Plugins && C.Plugins.LocalNotifications;
+  var none = function () { return Promise.resolve({ scheduled: 0, reason: 'unsupported' }); };
+  window.S3N = { supported: false, ask: function () { return Promise.resolve('unsupported'); }, boot: function () { return Promise.resolve('unsupported'); }, plan: none, comeback: none, clear: function () { return Promise.resolve(); }, _pure: null };
+
+  var HOUR = 3600e3, DAY = 24 * HOUR;
+  var BASE = 7000, COME = 7100; // notification ids: 7001.. = plan, 7101.. = comeback
+  var CHANNEL = 'reminders';
+
+  /* ----- pure planning logic (no plugin; unit-tested in node, see section 5e) ----- */
+  function shiftQuiet(ts, q) { // inside quiet hours -> the end of them
+    var d = new Date(ts), h = d.getHours(), s = q[0], e = q[1];
+    var inQuiet = s > e ? (h >= s || h < e) : (h >= s && h < e);
+    if (!inQuiet) return ts;
+    var r = new Date(ts); r.setMinutes(0, 0, 0); r.setHours(e);
+    if (r.getTime() <= ts) r.setDate(r.getDate() + 1); // after midnight-side start (h >= s): next morning
+    return r.getTime();
+  }
+  function dayKey(ts) { var d = new Date(ts); return d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(); }
+  function buildPlan(items, now, o) {
+    o = o || {};
+    var q = o.quiet || [21, 9], merge = o.mergeMs == null ? 3 * HOUR : o.mergeMs, title = o.title || 'Reminder';
+    var list = (items || []).filter(function (i) { return i && i.at > now + 60e3 && i.body; })
+      .map(function (i) { return { key: i.key, at: shiftQuiet(i.at, q), body: i.body, title: i.title, extra: i.extra }; })
+      .sort(function (a, b) { return a.at - b.at; });
+    var groups = [];
+    list.forEach(function (i) {
+      var g = groups[groups.length - 1];
+      if (g && i.at - g.first <= merge) { g.at = Math.max(g.at, i.at); g.items.push(i); }
+      else groups.push({ first: i.at, at: i.at, items: [i] });
+    });
+    var out = [], lastDay = -1;
+    groups.forEach(function (g) {
+      var at = g.at;
+      while (dayKey(at) <= lastDay) { // one per local day: the next one waits for the next morning
+        var d = new Date(at); d.setDate(d.getDate() + 1); d.setHours(10, 0, 0, 0); at = d.getTime();
+      }
+      lastDay = dayKey(at);
+      out.push({ at: at, title: g.items[0].title || title, body: g.items.map(function (i) { return i.body; }).join(' · '),
+                 extra: g.items.map(function (i) { return i.key; }).filter(Boolean).join(',') });
+    });
+    return out;
+  }
+  window.S3N._pure = { shiftQuiet: shiftQuiet, buildPlan: buildPlan };
+  if (typeof module !== 'undefined' && module.exports) module.exports = window.S3N._pure; // node tests
+  if (!LN) return;
+
+  /* ----- native side ----- */
+  var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  var put = function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  var log = function (n, p) { try { if (window.S3A && window.S3A.log) window.S3A.log(n, p); } catch (e) { /* none */ } };
+  var appName = function () { return window.S3A_APP_NAME || document.title || 'Reminder'; };
+  var perm = function () { return LN.checkPermissions().then(function (r) { return r.display; }, function () { return 'denied'; }); };
+  var cancelIds = function (ids) { return ids.length ? LN.cancel({ notifications: ids.map(function (id) { return { id: id }; }) }).catch(function () { }) : Promise.resolve(); };
+  var mine = function () { try { return JSON.parse(get('s3n_ids') || '[]'); } catch (e) { return []; } };
+
+  try { LN.createChannel({ id: CHANNEL, name: 'Reminders', description: 'Rewards and chests that are ready', importance: 3, visibility: 1 }); } catch (e) { /* iOS: no channels */ }
+
+  function schedule(plan, base, key) {
+    return perm().then(function (p) {
+      if (p !== 'granted') return { scheduled: 0, reason: 'no-permission' };
+      var notes = plan.map(function (n, i) {
+        return { id: base + 1 + i, title: n.title, body: n.body, schedule: { at: new Date(n.at), allowWhileIdle: true }, channelId: CHANNEL, extra: { keys: n.extra } };
+      });
+      var ids = mine().filter(function (id) { return key === 'plan' ? id < COME : id >= COME; });
+      return cancelIds(ids.map(function (id) { return id; })).then(function () {
+        var keep = mine().filter(function (id) { return key === 'plan' ? id >= COME : id < COME; });
+        put('s3n_ids', JSON.stringify(keep.concat(notes.map(function (n) { return n.id; }))));
+        return notes.length ? LN.schedule({ notifications: notes }).then(function () { return { scheduled: notes.length, reason: 'ok' }; }) : { scheduled: 0, reason: 'nothing-pending' };
+      });
+    }).catch(function (e) { return { scheduled: 0, reason: 'error ' + (e && e.message) }; });
+  }
+
+  window.S3N.supported = true;
+  window.S3N.ask = function () {
+    return perm().then(function (p) {
+      if (p === 'granted' || p === 'denied') return p;
+      if (get('s3n_asked')) return 'denied'; // asked once already
+      return LN.requestPermissions().then(function (r) {
+        if (r.display === 'prompt') return 'unanswered'; // the OS ignored it (app not active): not asked yet, boot() tries once more
+        put('s3n_asked', '1');
+        var res = r.display === 'granted' ? 'granted' : 'denied'; log('notif_ask', { result: res }); return res;
+      });
+    }).catch(function () { return 'denied'; });
+  };
+  /* boot ask (5h): after first paint, once the app is active; on iOS after the tracking answer (window.S3ATT from ads.js,
+     at most 2 min); retried once when the OS dropped the request. Same promise for every caller. */
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var appActive = true, waiters = [];
+  var isActive = function () { return appActive && !document.hidden && document.visibilityState !== 'hidden'; };
+  var wake = function () { if (isActive()) waiters.splice(0).forEach(function (f) { f(); }); };
+  var whenActive = function () { return isActive() ? Promise.resolve() : new Promise(function (r) { waiters.push(r); }); };
+  document.addEventListener('visibilitychange', wake);
+  try {
+    var AP = C.Plugins && C.Plugins.App;
+    if (AP && AP.getState) Promise.resolve(AP.getState()).then(function (s) { if (s && s.isActive === false) appActive = false; }, function () { });
+    if (AP && AP.addListener) Promise.resolve(AP.addListener('appStateChange', function (s) { appActive = !s || s.isActive !== false; wake(); })).catch(function () { });
+  } catch (e) { /* no App plugin: page visibility only */ }
+  var bootP = null;
+  window.S3N.boot = function () {
+    if (bootP) return bootP;
+    var A = window.S3ATT;
+    var gate = A && A.done ? Promise.race([A.done, sleep(120000)]) : sleep(window.S3_BOOT_DELAY == null ? 400 : window.S3_BOOT_DELAY);
+    bootP = gate.then(whenActive).then(function () { return window.S3N.ask(); }).then(function (r) {
+      if (r !== 'unanswered') return r;
+      return sleep(800).then(whenActive).then(function () { return window.S3N.ask(); }).then(function (r2) { return r2 === 'unanswered' ? 'denied' : r2; });
+    }).catch(function () { return 'denied'; });
+    return bootP;
+  };
+  setTimeout(function () { window.S3N.boot(); }, 0); // by itself at boot; reminders.js only reads the answer
+  window.S3N.plan = function (items, opts) {
+    var o = opts || {}; if (!o.title) o.title = appName();
+    return schedule(buildPlan(items, Date.now(), o), BASE, 'plan');
+  };
+  window.S3N.comeback = function (list, opts) {
+    var o = opts || {}, now = Date.now(), name = o.title || appName();
+    var items = (list || []).map(function (c) { return { at: now + c.days * DAY, body: c.body, title: c.title }; });
+    // each one is its own notification: quiet hours apply, but they are not merged into the timers' one-per-day rule
+    var plan = buildPlan(items, now, { title: name, mergeMs: 0, quiet: o.quiet });
+    return schedule(plan, COME, 'comeback');
+  };
+  window.S3N.clear = function () { var ids = mine(); put('s3n_ids', '[]'); return cancelIds(ids); };
+
+  function opened() { try { LN.removeAllDeliveredNotifications(); } catch (e) { /* none */ } try { if (LN.setBadge) LN.setBadge({ count: 0 }); } catch (e2) { /* none */ } }
+  opened();
+  document.addEventListener('visibilitychange', function () { if (!document.hidden) opened(); });
+  try {
+    LN.addListener('localNotificationActionPerformed', function (e) {
+      var x = (e && e.notification && e.notification.extra) || {};
+      log('notif_open', { keys: x.keys || '' });
+      window.dispatchEvent(new CustomEvent('s3n:tap', { detail: { extra: x.keys || '' } }));
+    });
+  } catch (e) { /* none */ }
+})();

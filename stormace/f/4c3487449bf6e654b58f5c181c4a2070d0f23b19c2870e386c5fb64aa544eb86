@@ -1,0 +1,155 @@
+// Storm Ace ads bridge: AdMob (@capacitor-community/admob 7.2.0) exposed to the game as window.CBAds.
+// game/ads.js uses window.CBAds when it exists, otherwise its own 3 s TEST overlay. The interface it calls:
+//   CBAds.canReward()             -> boolean (sync): the game hides CONTINUE / x2 COINS until a rewarded ad has loaded
+//   CBAds.rewarded(placement)     -> Promise<boolean>: true only when the player watched to the reward
+//   CBAds.interstitial(placement) -> Promise: resolves when the ad closes (or at once if none is ready)
+// Placements: 'revive', 'double'.
+//
+// Only runs inside the native app. In a browser CBAds is never defined and the game uses its TEST overlay.
+// Inside the app CBAds is ALWAYS defined (even if AdMob fails), so the TEST overlay can never show to players.
+//
+// Rules (PUBLISHING.md / MOBILE_PERFORMANCE.md):
+//  - BOOT (user 2026-12-02, MOBILE_PERFORMANCE.md 5h): everything is asked and requested at app start, once the app is active:
+//    iOS tracking prompt (ATT) -> notification permission -> Google's consent form -> AdMob initialize -> every ad format
+//    preloaded (loading only: nothing is shown at boot; the game's own rules for when an ad may show are unchanged).
+//  - iOS uses the "ios" block of ad-ids.json. Our own phones get test ads via "testDevices" (the hash is per app).
+//  - Interstitials are at least 2 minutes apart (a safety cap on top of the game's own 3-minute rule).
+// Ad ids come from ad-ids.js (written by build_www.py); Google's public test ids fill anything missing.
+(() => {
+  const C = window.Capacitor;
+  if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;
+  const AdMob = C.Plugins && C.Plugins.AdMob;
+  const all = window.CB_AD_IDS || {};
+  const IDS = C.getPlatform() === 'ios'
+    ? (all.ios || { interstitial: 'ca-app-pub-3940256099942544/4411468910', rewarded: 'ca-app-pub-3940256099942544/1712485313', testing: true })
+    : all;
+  const testing = !!IDS.testing;
+  const MIN_GAP = 120000;
+  let started = null, ready = false, iLoaded = false, rLoaded = false, iLoading = null, rLoading = null, lastI = 0;
+
+  if (!AdMob) { // no plugin: the game runs without ads (and without the TEST overlay)
+    window.CBAds = { canReward: () => false, rewarded: async () => false, interstitial: async () => {}, start: async () => {}, ready: false };
+    return;
+  }
+
+  const once = (event) => new Promise(resolve => {
+    let h; AdMob.addListener(event, v => { if (h) h.remove(); resolve(v); }).then(x => (h = x));
+  });
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  function prepI() {
+    if (iLoaded || iLoading || !ready) return iLoading;
+    iLoading = AdMob.prepareInterstitial({ adId: IDS.interstitial, isTesting: testing })
+      .then(() => { iLoaded = true; }, () => { iLoaded = false; setTimeout(prepI, 30000); })
+      .finally(() => { iLoading = null; });
+    return iLoading;
+  }
+  function prepR() {
+    if (rLoaded || rLoading || !ready) return rLoading;
+    rLoading = AdMob.prepareRewardVideoAd({ adId: IDS.rewarded, isTesting: testing })
+      .then(() => { rLoaded = true; }, () => { rLoaded = false; setTimeout(prepR, 30000); })
+      .finally(() => { rLoading = null; });
+    return rLoading;
+  }
+
+  /* ===== S3 BOOT ASKS BEGIN (identical block in every app's ads.js; master: tools/web/boot_asks_block.js; MOBILE_PERFORMANCE.md 5h) =====
+     User 2026-12-02: everything is asked at the very start, in this order. iOS: (1) App Tracking Transparency, (2) notification
+     permission (notify.js S3N.boot(), after the tracking answer, never both at once), (3) then the caller runs Google's consent form
+     (UMP), AdMob initialize and the ad loads. Android: no tracking prompt; notification, then the rest. Runs once the app is active and
+     on screen (iOS ignores an ATT request made while the app is not active: it is repeated once when the app becomes active).
+     window.S3ATT is the shared state: { ios, pending, status, done (promise, resolves with the tracking answer), asked, run() }.
+     analytics.js (iOS) waits for S3ATT.done (at most 8 s). Without ads.js (web / portal / --noads) there is no S3ATT: nothing waits. */
+  const S3 = (() => {
+    if (window.S3ATT) return window.S3ATT;
+    const ios = C.getPlatform() === 'ios';
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const AppP = C.Plugins && C.Plugins.App;
+    let appActive = true; const waiters = [];
+    const isActive = () => appActive && !document.hidden && document.visibilityState !== 'hidden';
+    const wake = () => { if (isActive()) waiters.splice(0).forEach((f) => f()); };
+    const whenActive = () => (isActive() ? Promise.resolve() : new Promise((r) => waiters.push(r)));
+    document.addEventListener('visibilitychange', wake);
+    try {
+      if (AppP && AppP.getState) Promise.resolve(AppP.getState()).then((s) => { if (s && s.isActive === false) appActive = false; }, () => {});
+      if (AppP && AppP.addListener) Promise.resolve(AppP.addListener('appStateChange', (s) => { appActive = !s || s.isActive !== false; wake(); })).catch(() => {});
+    } catch { /* no App plugin: the page's visibility is all we know */ }
+    const status = async () => { try { const r = await AdMob.trackingAuthorizationStatus(); return String((r && r.status) || 'unknown'); } catch { return 'unknown'; } };
+    const st = { ios, pending: ios, status: ios ? 'unknown' : 'na', asked: false, whenActive, done: null, run: null };
+    let finish; st.done = new Promise((r) => { finish = r; });
+    async function att() {
+      if (!ios) return;
+      let s = await status();
+      if (s !== 'unknown' && s !== 'notDetermined') { st.status = s; return; }       // already answered: the OS asks once only
+      for (let i = 0; i < 2; i++) {                                                    // the second try = the retry once
+        await whenActive();
+        try { await AdMob.requestTrackingAuthorization(); } catch { /* not available */ }
+        s = await status();
+        if (s !== 'notDetermined') break;                                              // answered (or no status call: one try)
+        await sleep(800);                                                              // dropped: try again when active
+      }
+      st.status = s;
+    }
+    let runP = null;
+    st.run = () => runP || (runP = (async () => {
+      try {
+        await new Promise((r) => { const go = () => setTimeout(r, window.S3_BOOT_DELAY == null ? 400 : window.S3_BOOT_DELAY);
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, { once: true }); else go(); });
+        await whenActive();
+        await att();
+      } catch { /* never break the game */ }
+      st.pending = false; finish(st.status);                                           // analytics may send now
+      try { if (window.S3N && window.S3N.boot) await Promise.race([window.S3N.boot(), sleep(90000)]); } catch { /* none */ }
+      st.asked = true;
+    })());
+    window.S3ATT = st;
+    return st;
+  })();
+  /* ===== S3 BOOT ASKS END ===== */
+
+  function start() {
+    if (started) return started;
+    started = (async () => {
+      try {
+        await S3.run();   // 1 tracking prompt (iOS), 2 notification permission; ads run whatever the answers
+        try {
+          const info = await AdMob.requestConsentInfo();   // 3 Google's consent form where required
+          if (info.isConsentFormAvailable && info.status === 'REQUIRED') await AdMob.showConsentForm();
+        } catch (e) { /* consent service unreachable: non-personalised ads */ }
+        await AdMob.initialize({ initializeForTesting: testing || !!(IDS.testDevices && IDS.testDevices.length), testingDevices: IDS.testDevices || [] });
+        ready = true; prepR(); prepI();
+      } catch { /* AdMob unavailable: the game runs without ads */ }
+    })();
+    return started;
+  }
+  // Wait (briefly) for an ad that is still loading. Returns whether it is loaded.
+  async function waitFor(isLoaded, prep, ms) {
+    await Promise.race([start(), sleep(ms)]);
+    if (!ready) return false;
+    if (!isLoaded()) { const p = prep(); if (p) await Promise.race([p, sleep(ms)]); }
+    return isLoaded();
+  }
+
+  async function rewarded() {
+    if (!(await waitFor(() => rLoaded, prepR, 6000))) return false;
+    rLoaded = false;
+    let got = false;
+    const h = await AdMob.addListener('onRewardedVideoAdReward', () => { got = true; });
+    const closed = Promise.race([once('onRewardedVideoAdDismissed'), once('onRewardedVideoAdFailedToShow')]);
+    try { await AdMob.showRewardVideoAd(); await closed; } catch { /* failed to show */ }
+    h.remove(); prepR();
+    return got;
+  }
+  async function interstitial() {
+    if (Date.now() - lastI < MIN_GAP) return;
+    if (!ready || !iLoaded) { start().then(prepI); return; } // never make the player wait for an interstitial
+    iLoaded = false; lastI = Date.now();
+    const closed = Promise.race([once('interstitialAdDismissed'), once('interstitialAdFailedToShow')]);
+    try { await AdMob.showInterstitial(); await closed; } catch { /* failed to show */ }
+    prepI();
+  }
+
+  window.CBAds = { canReward: () => rLoaded, rewarded, interstitial, start, get ready() { return ready; } };
+
+  // Boot: ask, consent, initialize and preload both formats right away (loads only; nothing is shown). Later start() calls return the same run.
+  start();
+})();
