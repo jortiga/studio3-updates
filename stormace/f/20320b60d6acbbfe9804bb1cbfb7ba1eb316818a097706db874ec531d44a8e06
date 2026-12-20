@@ -1,0 +1,417 @@
+/* Studio 3 live updates for the store apps (Capgo updater plugin 7.53, self-hosted on GitHub). ONE master file:
+   tools/web/updater.js. Every app copies it unchanged to its own web-src/updater.js (tools/web/check_updater_copies.py
+   fails when a copy differs). Per-app differences live in CFG below, chosen by the "app" name in www/bundle.json.
+   Design and tests: MOBILE_PERFORMANCE.md 5f ("Updater v2").
+
+   latest.json (dual format, see publish_update.py):
+     stamp, minNative                         always
+     url + sha256 | url + checksum + sessionKey   whole zip (plain | encrypted feed); the only thing OLD updaters read
+     manifest [{file_name,file_hash,download_url}] + sessionKey (enc)   DELTA games: changed files only
+     manifestUrl                              zip games: the same manifest stored as a file (m-<stamp>.json, {sessionKey?, manifest})
+     bytes                                    what the preferred path downloads (manifest: changed files; else the zip)
+     zipBytes                                 size of the zip
+   The new client prefers the manifest (per-file download, finished files are kept and the rest resumes after an
+   interruption) and falls back to the zip on the last try. Old clients ignore every key they do not know.
+
+   What the player sees: a small non-blocking banner at the top ("Updating: 35 KB of 300 KB", a moving bar) while
+   downloading; the full-screen veil only for the short install/reload step; the settings show only the version
+   (the bundle stamp, "202611300958"). Every step, errors included, is still logged with a time in localStorage
+   <CFG.key> (JSON); it is just not shown.
+   Nothing happens in a browser/portal build (no Capacitor native platform; the portal builds also drop this file). */
+(() => {
+  const C = window.Capacitor, U = C && C.Plugins && C.Plugins.CapacitorUpdater;
+  if (!U || !(C.isNativePlatform && C.isNativePlatform())) return;
+
+  const REPO = 'https://raw.githubusercontent.com/jortiga/studio3-updates/main/'; /* one public repo, a folder per game */
+  const FEED_MS = 8000;          /* latest.json has this long to arrive */
+  const STALL_MS = 60000;        /* no progress event this long: give this try up (manifest). A whole zip on iOS has no events: */
+  const ZIP_STALL_MS = 200000;   /*   the plugin itself gives up after 185 s */
+  const RESUME_MS = 12000;       /* after the app came back from the background: how long a silent download gets */
+  const INSTALL_WINDOW_MS = 60000; /* switch to the new bundle at once only this soon after launch (else: next start) */
+  const SET_MS = 15000;          /* the install screen never stays if the reload does not come */
+  const TRIES = 3, BACKOFF = [4000, 12000], MAX_FAILS = 6, COOL_MS = 6 * 3600 * 1000, APPLY_TRIES = 2, BOOT_TRIES = 3;
+  const LOG_MAX = 40;
+
+  /* per app: storage key of the status/log, how the game says it is up, where the status line goes, colours */
+  const CFG = {
+    titanslasher: { key: 'tt_upd', accent: ['#b48cff', '#5ce1ff'], bg: '#0a0420', fg: '#e9dcff' },                      /* line: hud-menu.js settings */
+    runebound: { key: 'rb_upd', mount: '#pause', accent: ['#a07bff', '#ffd37a'], bg: '#05070d', fg: '#e9dcff' },
+    stormace: { key: 'sa_upd', mount: '#pause', accent: ['#a07bff', '#ffd37a'], bg: '#07060f', fg: '#d6c4ff' },
+    grantoretto: { key: 'rb_upd', mount: '#pause', accent: ['#ff4fb8', '#2fe6ff'], bg: '#07061a', fg: '#f4f2ff' },
+    voidrunner: { key: 'vr_upd', veilId: 'vr-update', mount: '#mute', accent: ['#ff7a3d', '#ffd37a'], bg: '#120a0d', fg: '#ffe9d2' },
+    streetbrawlers: { key: 'sb_upd', veilId: 'sb-update', mount: '#paused', accent: ['#c3141d', '#ffd34a'], bg: '#05090b', fg: '#f6f0e2',
+      waitReady: true, playing: 'sb' },
+  };
+  let cfg = { key: 'upd', accent: ['#a07bff', '#5ce1ff'], bg: '#0a0a14', fg: '#eee' };
+
+  /* ---------------------------------------------------------------- small helpers */
+  const store = (area) => ({
+    get: (k) => { try { return window[area].getItem(k); } catch (e) { return null; } },
+    set: (k, v) => { try { window[area].setItem(k, v); } catch (e) { /* no storage */ } },
+    del: (k) => { try { window[area].removeItem(k); } catch (e) { /* no storage */ } },
+  });
+  const local = store('localStorage'), session = store('sessionStorage');
+  const record = (k) => { try { return JSON.parse(local.get(k)) || null; } catch (e) { return null; } };
+  const why = (e) => String((e && e.message) || e).replace(/ ?https?:\/\/\S+/g, '').slice(0, 160);
+  const nums = (v) => String(v || '0').split('.').map((n) => parseInt(n, 10) || 0);
+  const atLeast = (a, b) => { a = nums(a); b = nums(b); for (let i = 0; i < 3; i++) if ((a[i] || 0) !== (b[i] || 0)) return (a[i] || 0) > (b[i] || 0); return true; };
+  const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+  const $ = (id) => document.getElementById(id);
+  const fmt = (n) => {
+    n = Math.max(0, +n || 0);
+    if (n < 1000) return Math.round(n) + ' B';
+    if (n < 1e6) return Math.round(n / 1000) + ' KB';
+    return (n / 1e6).toFixed(n >= 1e8 ? 0 : 1) + ' MB';
+  };
+
+  /* ---------------------------------------------------------------- state, log, status line */
+  const S = { stamp: '', text: '', log: [], listeners: [] };
+  /* <key> keeps the last step as plain text ("installing 2026... @12-02 10:31", what the old updaters wrote: reminders.js reads it);
+     <key>_log keeps the steps with their times */
+  const persist = () => {
+    local.set(cfg.key, S.text + ' @' + new Date().toISOString().slice(5, 16).replace('T', ' '));
+    local.set(cfg.key + '_log', JSON.stringify(S.log));
+  };
+  const emit = () => { for (const f of S.listeners) { try { f(); } catch (e) { /* a listener must never break the updater */ } } };
+  /* a step: kept with its time (the last LOG_MAX) in localStorage; not shown on screen */
+  const note = (text) => {
+    S.text = text;
+    S.log.push([new Date().toISOString().slice(5, 19).replace('T', ' '), text]);
+    if (S.log.length > LOG_MAX) S.log.splice(0, S.log.length - LOG_MAX);
+    persist(); emit();
+    try { console.log('[update]', text); } catch (e) { /* none */ }
+  };
+  /* live progress text: kept in state only, not logged step by step */
+  const live = (text) => { S.text = text; emit(); };
+  /* the settings line is ONLY the version (the bundle stamp): no "build", no status words (user, 2026-12-02) */
+  const line = () => S.stamp || '';
+  window.S3U = {
+    line, onChange: (f) => { S.listeners.push(f); return () => { S.listeners = S.listeners.filter((x) => x !== f); }; },
+    state: () => ({ stamp: S.stamp, text: S.text, log: S.log.slice() }),
+  };
+  /* the last step of a previous run is restored into the state (and stays in the log) */
+  
+  /* ---------------------------------------------------------------- banner (downloading) and veil (installing) */
+  const make = (tag, css) => { const e = document.createElement(tag); e.style.cssText = css; return e; };
+  let styleDone = false;
+  const css = () => {
+    if (styleDone) return; styleDone = true;
+    const st = document.createElement('style');
+    st.textContent = '@keyframes s3u-slide{0%{transform:translateX(-100%)}100%{transform:translateX(250%)}}';
+    (document.head || document.documentElement).appendChild(st);
+  };
+  let banner = null, bTxt = null, bBar = null, bShine = null;
+  const showBanner = (text, pct, moving) => {
+    try {
+      if (!document.body) return;
+      if (!banner) {
+        css();
+        banner = make('div', 'position:fixed;left:50%;transform:translateX(-50%);top:calc(env(safe-area-inset-top,0px) + 6px);z-index:2147482000;pointer-events:none;'
+          + 'min-width:180px;max-width:90vw;padding:6px 12px 8px;border-radius:10px;background:' + cfg.bg + 'e6;color:' + cfg.fg
+          + ';font:600 12px system-ui,sans-serif;letter-spacing:0.04em;text-align:center;box-shadow:0 2px 10px #0008');
+        banner.id = 's3u-banner';
+        bTxt = make('div', 'white-space:nowrap');
+        const track = make('div', 'margin-top:5px;height:4px;border-radius:2px;background:#ffffff26;overflow:hidden;position:relative');
+        bBar = make('div', 'height:100%;width:4%;border-radius:2px;background:linear-gradient(90deg,' + cfg.accent[0] + ',' + cfg.accent[1] + ');transition:width .4s');
+        bShine = make('div', 'position:absolute;top:0;bottom:0;left:0;width:30%;background:linear-gradient(90deg,transparent,#ffffff80,transparent);animation:s3u-slide 1.2s linear infinite');
+        track.append(bBar, bShine); banner.append(bTxt, track);
+        document.body.appendChild(banner);
+      }
+      bTxt.textContent = text;
+      if (pct != null) bBar.style.width = Math.max(4, Math.min(100, pct)) + '%';
+      bShine.style.display = moving === false ? 'none' : '';
+    } catch (e) { /* a banner problem never stops the update */ }
+  };
+  const hideBanner = () => { try { if (banner) banner.remove(); } catch (e) { /* none */ } banner = null; };
+
+  let veil = null;
+  const showVeil = (text) => {
+    try {
+      if (!veil) {
+        veil = make('div', 'position:fixed;inset:0;z-index:2147483000;display:flex;align-items:center;justify-content:center;background:' + cfg.bg + 'dd;color:' + cfg.fg
+          + ';font:600 16px system-ui,sans-serif;letter-spacing:0.1em');
+        veil.id = cfg.veilId || 's3u-veil'; /* reminders.js and app-play.js ask nothing while a veil is up (they look for this id, the text UPDATING or the z-index) */
+        (document.body || document.documentElement).appendChild(veil);
+      }
+      veil.textContent = text;
+    } catch (e) { /* none */ }
+  };
+  const hideVeil = () => { try { if (veil) veil.remove(); } catch (e) { /* none */ } veil = null; };
+
+  /* ---------------------------------------------------------------- the feed */
+  async function getJson(url, ms) {
+    const stop = typeof AbortController === 'function' ? new AbortController() : null;
+    const timer = setTimeout(() => { if (stop) stop.abort(); }, ms);
+    try {
+      const r = await fetch(url, { cache: 'no-store', signal: stop ? stop.signal : undefined });
+      if (!r.ok) throw new Error(r.status === 404 ? 'nothing published (404)' : 'feed ' + r.status);
+      return await r.json();
+    } finally { clearTimeout(timer); }
+  }
+  /* Encrypted updates (MOBILE_PERFORMANCE.md 5f): a build with the update key (appId "<id>.e1") reads <app>-e/ only. */
+  const keyed = async () => {
+    try {
+      const r = await Promise.race([U.getAppId(), new Promise((done) => setTimeout(done, 3000))]);
+      return /\.e1$/.test((r && r.appId) || '');
+    } catch (e) { return false; }
+  };
+  const goodEntries = (m) => Array.isArray(m) && m.length > 0 && m.every((e) => e && e.file_name && e.file_hash && e.download_url);
+  /* what a latest.json offers: { manifest: {url|list}, zip: bool } (null parts when absent or not sealed for this feed) */
+  function offer(L, enc) {
+    const inline = goodEntries(L.manifest);
+    const murl = typeof L.manifestUrl === 'string' && /^https:\/\//.test(L.manifestUrl) ? L.manifestUrl : '';
+    const manifest = inline && (!enc || L.sessionKey) ? { list: L.manifest, sessionKey: L.sessionKey } : murl ? { url: murl } : null;
+    const zip = !!(L.url && (enc ? L.checksum && L.sessionKey : L.sha256));
+    return { manifest, zip };
+  }
+
+  /* ---------------------------------------------------------------- is a bundle already downloaded? */
+  const downloaded = async (stamp) => {
+    try { return ((await U.list()).bundles || []).find((b) => b.version === stamp && (b.status === 'pending' || b.status === 'success')) || null; } catch (e) { return null; }
+  };
+
+  /* ---------------------------------------------------------------- download with real progress, stall and suspension handling */
+  const platform = () => { try { return C.getPlatform ? C.getPlatform() : ''; } catch (e) { return ''; } };
+  let hidden = false, resumed = 0;       /* page visibility; time of the last return to the foreground */
+  let cur = null;                        /* the download in flight: {kind, total, pct, done, last, t0, limit} */
+
+  function paint() {
+    if (!cur) return;
+    const secs = Math.round((Date.now() - cur.t0) / 1000), t = cur.total;
+    let text, pct = null, moving = true;
+    if (cur.kind === 'zip' && platform() === 'ios' && cur.pct < 70) {
+      /* iOS gives no byte progress for a zip: size + seconds + a moving bar, never a fixed 0% */
+      text = 'Downloading update' + (t ? ' ' + fmt(t) : '') + ' · ' + secs + ' s';
+    } else if (cur.pct >= 70 && cur.kind === 'zip' && platform() === 'ios') {
+      text = (t ? fmt(t) + ' downloaded' : 'Downloaded') + ' · unpacking ' + secs + ' s'; pct = cur.pct;
+    } else if (cur.pct >= 100) {
+      text = 'Updating: ' + (t ? fmt(t) + ' of ' + fmt(t) : '100%'); pct = 100; moving = false;
+    } else {
+      const frac = cur.kind === 'manifest' ? Math.max(0, Math.min(1, (cur.pct - 10) / 60)) : cur.pct / 100;
+      pct = Math.round(frac * 100);
+      text = 'Updating: ' + (t ? fmt(frac * t) + ' of ' + fmt(t) : pct + '%') + ' · ' + secs + ' s';
+    }
+    if (hidden) text = 'Update paused (app in background)';
+    showBanner(text, pct, !hidden);
+    live(text);
+  }
+
+  document.addEventListener('visibilitychange', () => {
+    const h = document.visibilityState === 'hidden' || document.hidden === true;
+    if (h === hidden) return;
+    hidden = h;
+    if (!cur) return;
+    if (h) note('paused: app went to the background');
+    else { resumed = Date.now(); cur.last = Date.now(); cur.limit = RESUME_MS; note('back in the foreground: checking the download'); paint(); }
+  });
+
+  /* one try. Resolves with the bundle, rejects on error or when nothing moved for the stall limit. */
+  function attempt(kind, params, total) {
+    cur = { kind, total, pct: 0, last: Date.now(), t0: Date.now(), limit: kind === 'zip' && platform() === 'ios' ? ZIP_STALL_MS : STALL_MS };
+    const mine = cur;
+    let handle = null;
+    return new Promise((resolve, reject) => {
+      let over = false;
+      const fin = (f, v) => { if (over) return; over = true; clearInterval(tick); if (handle && handle.remove) { try { handle.remove(); } catch (e) { /* none */ } } if (cur === mine) cur = null; f(v); };
+      const tick = setInterval(() => {
+        if (over) return;
+        if (!hidden && Date.now() - mine.last > mine.limit) return fin(reject, new Error('stalled: nothing arrived for ' + Math.round((Date.now() - mine.last) / 1000) + ' s'));
+        paint();
+      }, 1000);
+      Promise.resolve(U.addListener ? U.addListener('download', (e) => {
+        if (!e || e.percent == null) return;
+        mine.pct = Math.max(mine.pct, +e.percent || 0); mine.last = Date.now();
+        if (mine.limit === RESUME_MS) mine.limit = mine.kind === 'zip' && platform() === 'ios' ? ZIP_STALL_MS : STALL_MS;
+        paint();
+      }) : null).then((h) => { handle = h; if (over && h && h.remove) h.remove(); }, () => {});
+      paint();
+      let p;
+      try { p = U.download(params); } catch (e) { return fin(reject, e); }
+      Promise.resolve(p).then((b) => fin(resolve, b), (e) => fin(reject, e));
+    });
+  }
+
+  /* ---------------------------------------------------------------- loop protection (survives restarts and bundle switches) */
+  const TRY = 'upd_try', FAIL = 'upd_fail';
+  const tk = (k) => cfg.key + '_' + k;
+  const countApply = (stamp, weight) => {
+    const t = record(tk(TRY)), n = t && t.stamp === stamp ? t.applied || 0 : 0;
+    local.set(tk(TRY), JSON.stringify({ stamp, applied: n + weight, boots: 0 }));
+  };
+  const failState = (stamp) => { const f = record(tk(FAIL)); return f && f.stamp === stamp ? f : { stamp, n: 0, at: 0 }; };
+
+  /* ---------------------------------------------------------------- does the running bundle work? */
+  let switching = false;
+  const onTrial = (b) => !!b && b.id !== 'builtin' && b.status !== 'success';
+  let curBundle = null;
+  async function confirmReady(mine) {
+    try { U.notifyAppReady().catch(() => {}); } catch (e) { /* none */ }
+    const t = record(tk(TRY));
+    if (t && !(+t.stamp > mine)) { local.del(tk(TRY)); note('updated to ' + t.stamp); try { window.S3A && window.S3A.log('update_applied', { build: String(t.stamp) }); } catch (e) { /* analytics only */ } }
+  }
+  function watchReady(mine) {
+    /* games that say when they are really up (window.__ready); a bundle that never gets there goes back to the last good one */
+    const born = Date.now(); let width = '', moved = born;
+    const t = setInterval(async () => {
+      if (switching) return;
+      if (window.__ready === true) { clearInterval(t); return confirmReady(mine); }
+      const msg = $('load-msg'), bar = $('prog');
+      if (msg && String(msg.textContent).startsWith('Could not load')) { clearInterval(t); return fallBack('could not load'); }
+      const w = bar ? bar.style.width : '';
+      if (w !== width) { width = w; moved = Date.now(); }
+      if (w && Date.now() - born > 45000 && Date.now() - moved < 15000) { clearInterval(t); confirmReady(mine); }
+    }, 250);
+  }
+  async function fallBack(reason) {
+    try {
+      if (!onTrial(curBundle)) return;
+      note(curBundle.version + ' ' + reason + ': back to the last good version');
+      await U.reset({ toLastSuccessful: true });
+    } catch (e) { note('error: ' + why(e)); }
+  }
+
+  /* a fight / run on screen: not the moment to reload the game (only games that can tell) */
+  const playing = () => {
+    if (cfg.playing !== 'sb') return false;
+    const shown = (id) => { const e = $(id); return !!e && !e.hidden; };
+    return shown('hud') && !shown('title') && !shown('select') && !shown('end') && !shown('load');
+  };
+
+  /* ---------------------------------------------------------------- the update */
+  const launchedAt = Date.now();
+  async function check(mine, rawApp) {
+    let enc, L, feed;
+    note('checking');
+    enc = await keyed();
+    feed = (S.base || REPO) + rawApp + (enc ? '-e' : '') + '/latest.json';
+    L = await getJson(feed + '?t=' + Date.now(), FEED_MS);
+    const o = offer(L, enc);
+    if (!(o.manifest || o.zip) || !(+L.stamp > mine)) return note('up to date (' + L.stamp + ')');
+    const stamp = String(L.stamp);
+    const t = record(tk(TRY));
+    if (t && t.stamp === stamp && t.applied >= APPLY_TRIES) return note('left ' + stamp + ' alone (it did not start)');
+    const nat = (await U.getBuiltinVersion()).version;
+    if (L.minNative && !atLeast(nat, L.minNative)) return note('needs app ' + L.minNative + ' (have ' + nat + ')');
+    const f = failState(stamp);
+    if (f.n >= MAX_FAILS && Date.now() - f.at < COOL_MS) return note('gave up on ' + stamp + ' after ' + f.n + ' tries (next try in a few hours): ' + (f.why || ''));
+
+    let b = await downloaded(stamp);
+    if (!b) b = await download(L, o, enc, stamp, feed);
+    if (!b) return;
+    local.del(tk(FAIL));
+    hideBanner();
+    const now = !playing() && Date.now() - launchedAt < INSTALL_WINDOW_MS && !hidden;
+    if (now) {
+      countApply(stamp, 1);
+      note('installing ' + stamp); showVeil('UPDATING…');
+      const timer = setTimeout(hideVeil, SET_MS);
+      switching = true;
+      try { await U.set({ id: b.id }); /* reloads into the new bundle */ } catch (e) { switching = false; clearTimeout(timer); hideVeil(); throw e; }
+      return;
+    }
+    countApply(stamp, 0.5);
+    await U.next({ id: b.id }); note('update ready: applies at the next start (' + stamp + ')');
+  }
+
+  async function manifestOf(o, enc) {
+    if (o.manifest.list) return o.manifest;
+    const m = await getJson(o.manifest.url, FEED_MS * 2);
+    if (!goodEntries(m.manifest) || (enc && !m.sessionKey)) throw new Error('manifest file unusable');
+    return { list: m.manifest, sessionKey: m.sessionKey };
+  }
+
+  async function download(L, o, enc, stamp, feed) {
+    const f0 = failState(stamp);
+    let lastErr = null;
+    for (let i = 0; i < TRIES; i++) {
+      if (i) {
+        const wait = BACKOFF[Math.min(i - 1, BACKOFF.length - 1)];
+        note('retry ' + (i + 1) + ' of ' + TRIES + ' in ' + Math.round(wait / 1000) + ' s');
+        hideBanner(); await sleep(wait);
+        while (hidden) await sleep(1000);   /* nothing is retried while the app is in the background */
+        const got = await downloaded(stamp);  /* the earlier try may have finished after all: never restart pointlessly */
+        if (got) return got;
+      }
+      /* the manifest first; the zip on the last try (or when there is no manifest) */
+      const useManifest = !!o.manifest && !(o.zip && i === TRIES - 1 && i > 0);
+      try {
+        let b;
+        if (useManifest) {
+          const m = await manifestOf(o, enc);
+          note('downloading ' + stamp + ' (changed files' + (L.bytes ? ', about ' + fmt(L.bytes) : '') + ')');
+          const entries = m.list.map((e) => ({ file_name: e.file_name, file_hash: e.file_hash, download_url: e.download_url }));
+          b = await attempt('manifest', { url: feed, version: stamp, manifest: entries, ...(enc ? { sessionKey: m.sessionKey } : {}) }, +L.bytes || 0);
+        } else {
+          const total = +L.zipBytes || (o.manifest ? 0 : +L.bytes) || 0;
+          note('downloading ' + stamp + ' (whole update' + (total ? ' ' + fmt(total) : '') + ')');
+          b = await attempt('zip', { url: L.url, version: stamp, checksum: enc ? L.checksum : L.sha256, ...(enc ? { sessionKey: L.sessionKey } : {}) }, total);
+        }
+        return b;
+      } catch (e) {
+        lastErr = e;
+        const f = failState(stamp);
+        local.set(tk(FAIL), JSON.stringify({ stamp, n: f.n + 1, at: Date.now(), why: why(e) }));
+        note('error: ' + why(e));
+        if (failState(stamp).n >= MAX_FAILS) break;
+      }
+    }
+    hideBanner();
+    note('error: ' + why(lastErr) + ' (' + Math.min(failState(stamp).n, MAX_FAILS) + ' tries; the game keeps running)');
+    return null;
+  }
+
+  /* ---------------------------------------------------------------- the settings line */
+  function mountLine() {
+    const sel = cfg.mount;
+    if (!sel) return;
+    const go = () => {
+      const host = document.querySelector(sel);
+      if (!host || document.getElementById('s3u-line')) return !!document.getElementById('s3u-line');
+      const d = make('div', 'font:500 11px system-ui,sans-serif;opacity:0.5;text-align:center;margin:8px 0 2px;letter-spacing:0.05em;color:inherit;pointer-events:none');
+      d.id = 's3u-line';
+      (sel === '#mute' ? host.parentNode : (host.querySelector('.panel') || host)).appendChild(d);
+      const show = () => { d.textContent = line(); };
+      show(); window.S3U.onChange(show);
+      try { new MutationObserver(show).observe(host, { attributes: true, attributeFilter: ['class', 'hidden'] }); } catch (e) { /* none */ }
+      return true;
+    };
+    const start = () => { if (!go()) { let n = 0; const t = setInterval(() => { if (go() || ++n > 20) clearInterval(t); }, 1500); } };
+    if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', start, { once: true }); else start();
+  }
+
+  /* ---------------------------------------------------------------- start */
+  (async () => {
+    let B, mine = 0, rawApp = '';
+    try {
+      B = await (await fetch('bundle.json', { cache: 'no-store' })).json(); /* written by the app's build_www.py */
+      rawApp = String(B.app || '');
+      cfg = { ...cfg, ...(CFG[rawApp.replace(/-test$/, '')] || {}) };
+      S.stamp = String(B.stamp || ''); S.base = B.base;
+      mine = +B.stamp || 0;
+      { /* the last run's step is kept in the state; the log carries on */
+        const t = local.get(cfg.key), lg = record(cfg.key + '_log');
+        if (t && !S.text) S.text = t.replace(/ @\d\d-\d\d \d\d:\d\d$/, '');
+        if (Array.isArray(lg)) S.log = lg.slice(-LOG_MAX);
+      }
+      mountLine(); emit();
+    } catch (e) {
+      try { U.notifyAppReady().catch(() => {}); } catch (e2) { /* none */ }
+      return note('error: ' + why(e));
+    }
+    /* confirm this bundle works first (else the plugin rolls back to the last good one) */
+    try { curBundle = (await U.current()).bundle; } catch (e) { /* an older plugin */ }
+    mine = Math.max(mine, (curBundle && +curBundle.version) || 0);
+    if (cfg.waitReady) {
+      const t = record(tk(TRY));
+      if (onTrial(curBundle) && t && t.stamp === curBundle.version) {
+        t.boots = (t.boots || 0) + 1; local.set(tk(TRY), JSON.stringify(t));
+        if (t.boots > BOOT_TRIES) fallBack('did not start ' + BOOT_TRIES + ' times');
+      }
+      watchReady(mine);
+    } else confirmReady(mine);
+    if (!rawApp) return note('no app name');
+    if (session.get('upd_launch')) return; /* a stage change reloaded the page: not an app launch */
+    session.set('upd_launch', '1');
+    try { await check(mine, rawApp); } catch (e) { switching = false; hideBanner(); hideVeil(); note('error: ' + why(e)); }
+  })();
+})();

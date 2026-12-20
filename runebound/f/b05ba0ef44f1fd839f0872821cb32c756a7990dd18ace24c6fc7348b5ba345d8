@@ -1,0 +1,298 @@
+{
+ "_doc": "Runebound audio (ElevenLabs-generated). name -> files (one is picked at random each play), vol (0-1, the mix), pitch (random playbackRate spread), gap (min seconds between plays; default 0.035). Names match sfx('name') in main.js; a name missing here uses its synth recipe. Music: file, vol, optional loop (seconds; default: the whole file). menu = title screen, explore, combat = a locked room, boss = boss room + prologue. Bump v after replacing files so browsers refetch. Files are encoded by tools/eleven_audio.py (SFX mono 96 kbps, music stereo 128 kbps, each music file exactly one loop; loop = its length) and reviewed/shipped with tools/audio_apply_review.py.",
+ "v": 11,
+ "sfx": {
+  "bolt": {
+   "files": [
+    "b_bolt.mp3",
+    "b_bolt_2.mp3"
+   ],
+   "vol": 0.133,
+   "pitch": 0.14,
+   "gap": 0.07
+  },
+  "fire": {
+   "files": [
+    "b_fire.mp3",
+    "b_fire_2.mp3"
+   ],
+   "vol": 0.16,
+   "pitch": 0.12,
+   "gap": 0.07
+  },
+  "frost": {
+   "files": [
+    "b_frost.mp3",
+    "b_frost_2.mp3"
+   ],
+   "vol": 0.199,
+   "pitch": 0.1,
+   "gap": 0.07
+  },
+  "zap": {
+   "files": [
+    "b_zap.mp3",
+    "b_zap_2.mp3"
+   ],
+   "vol": 0.142,
+   "pitch": 0.12,
+   "gap": 0.07
+  },
+  "venom": {
+   "files": [
+    "b_venom.mp3",
+    "b_venom_2.mp3"
+   ],
+   "vol": 0.16,
+   "pitch": 0.14,
+   "gap": 0.07
+  },
+  "orb": {
+   "files": [
+    "b_orb.mp3",
+    "b_orb_2.mp3"
+   ],
+   "vol": 0.174,
+   "pitch": 0.1,
+   "gap": 0.07
+  },
+  "hit": {
+   "files": [
+    "b_hit.mp3",
+    "b_hit_2.mp3"
+   ],
+   "vol": 0.36,
+   "pitch": 0.25
+  },
+  "kill": {
+   "files": [
+    "b_kill.mp3",
+    "b_kill_2.mp3"
+   ],
+   "vol": 0.545,
+   "pitch": 0.2
+  },
+  "hurt": {
+   "files": [
+    "b_hurt.mp3",
+    "b_hurt_2.mp3"
+   ],
+   "vol": 0.68,
+   "pitch": 0.1
+  },
+  "boom": {
+   "files": [
+    "b_boom.mp3",
+    "b_boom_2.mp3"
+   ],
+   "vol": 0.658,
+   "pitch": 0.12
+  },
+  "slam": {
+   "files": [
+    "b_slam.mp3",
+    "b_slam_2.mp3"
+   ],
+   "vol": 0.68,
+   "pitch": 0.08
+  },
+  "rockfall": {
+   "files": [
+    "rockfall.mp3",
+    "rockfall_2.mp3",
+    "rockfall_3.mp3"
+   ],
+   "vol": 0.759,
+   "pitch": 0.1,
+   "gap": 0.4
+  },
+  "land": {
+   "files": [
+    "land_2.mp3",
+    "land_3.mp3"
+   ],
+   "vol": 0.6,
+   "pitch": 0.06
+  },
+  "laser": {
+   "files": [
+    "laser.mp3",
+    "laser_2.mp3",
+    "laser_3.mp3"
+   ],
+   "vol": 0.493,
+   "pitch": 0.06
+  },
+  "heal": {
+   "files": [
+    "heal.mp3",
+    "heal_2.mp3",
+    "heal_3.mp3"
+   ],
+   "vol": 0.637,
+   "pitch": 0.04
+  },
+  "revive": {
+   "files": [
+    "revive.mp3",
+    "revive_2.mp3",
+    "revive_3.mp3"
+   ],
+   "vol": 0.871,
+   "pitch": 0
+  },
+  "levelup": {
+   "files": [
+    "b_levelup.mp3",
+    "b_levelup_2.mp3"
+   ],
+   "vol": 0.626,
+   "pitch": 0
+  },
+  "card": {
+   "files": [
+    "b_card.mp3"
+   ],
+   "vol": 0.376,
+   "pitch": 0.1
+  },
+  "tap": {
+   "files": [
+    "b_tap.mp3",
+    "b_tap_2.mp3"
+   ],
+   "vol": 0.373,
+   "pitch": 0.08
+  },
+  "buy": {
+   "files": [
+    "buy.mp3",
+    "buy_2.mp3",
+    "buy_3.mp3"
+   ],
+   "vol": 0.644,
+   "pitch": 0.06
+  },
+  "lock": {
+   "files": [
+    "lock.mp3",
+    "lock_2.mp3",
+    "lock_3.mp3"
+   ],
+   "vol": 0.832,
+   "pitch": 0.04
+  },
+  "chest": {
+   "files": [
+    "chest.mp3",
+    "chest_2.mp3",
+    "chest_3.mp3"
+   ],
+   "vol": 0.791,
+   "pitch": 0.04
+  },
+  "clear": {
+   "files": [
+    "clear.mp3",
+    "clear_2.mp3",
+    "clear_3.mp3"
+   ],
+   "vol": 0.705,
+   "pitch": 0
+  },
+  "cleared": {
+   "files": [
+    "cleared.mp3",
+    "cleared_3.mp3"
+   ],
+   "vol": 0.523,
+   "pitch": 0.03
+  },
+  "stairs": {
+   "files": [
+    "stairs.mp3",
+    "stairs_2.mp3",
+    "stairs_3.mp3"
+   ],
+   "vol": 0.581,
+   "pitch": 0.05
+  },
+  "portal": {
+   "files": [
+    "portal.mp3",
+    "portal_2.mp3",
+    "portal_3.mp3"
+   ],
+   "vol": 0.352,
+   "pitch": 0.1,
+   "gap": 0.1
+  },
+  "pot": {
+   "files": [
+    "pot.mp3",
+    "pot_2.mp3",
+    "pot_3.mp3"
+   ],
+   "vol": 0.523,
+   "pitch": 0.15
+  },
+  "spike": {
+   "files": [
+    "spike.mp3",
+    "spike_2.mp3",
+    "spike_3.mp3"
+   ],
+   "vol": 0.4,
+   "pitch": 0.1
+  },
+  "whoosh": {
+   "files": [
+    "whoosh.mp3",
+    "whoosh_2.mp3",
+    "whoosh_3.mp3"
+   ],
+   "vol": 0.4,
+   "pitch": 0.12
+  },
+  "meteor": {
+   "files": [
+    "meteor_1.mp3",
+    "meteor_2.mp3",
+    "meteor_3.mp3"
+   ],
+   "vol": 0.8,
+   "pitch": 0.06,
+   "gap": 0.3
+  },
+  "step": {
+   "files": [
+    "step.mp3"
+   ],
+   "vol": 0.084,
+   "pitch": 0.18,
+   "gap": 0.15
+  }
+ },
+ "music": {
+  "menu": {
+   "file": "menu_m3.mp3",
+   "vol": 0.263,
+   "loop": 0
+  },
+  "explore": {
+   "file": "b_explore.mp3",
+   "vol": 0.245,
+   "loop": 49.603696
+  },
+  "combat": {
+   "file": "b_combat.mp3",
+   "vol": 0.343,
+   "loop": 59.2
+  },
+  "boss": {
+   "file": "b_boss.mp3",
+   "vol": 0.402,
+   "loop": 60.001791
+  }
+ }
+}

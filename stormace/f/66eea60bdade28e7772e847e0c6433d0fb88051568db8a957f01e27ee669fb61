@@ -1,0 +1,128 @@
+// Storm Ace reminders (notify.js + @capacitor/local-notifications, MOBILE_PERFORMANCE.md 5e). Store app only: build_www.py
+// loads it after notify.js and portal builds drop both. The game itself is untouched: this only reads its save
+// (localStorage cb_meta_v1 / cb_run_v1), watches which screen is up and presses the game's own title buttons.
+// A bundle that reaches an older install without the plugin by live update does nothing here (S3N.supported is false).
+//
+// What is planned (all local; quiet hours and one-a-day come from notify.js):
+//   daily  the DAILY REWARD (one per local day, offered after the first flight): the next morning, 09:00
+//   coins  the hangar's FREE COINS (3 a day), only after the player used some today: same morning, merged with "daily"
+//   + come back after 2 and 7 days without opening
+// The permission question: once, from the second launch, after a good moment in this session (a daily reward claimed, or a
+// sector boss beaten), on a quiet title or hangar screen: never over an ad, the ads' consent form, a popup or an update.
+(() => {
+  const C = window.Capacitor, N = window.S3N;
+  if (!C || !C.isNativePlatform || !C.isNativePlatform() || !N || !N.supported) return;
+  window.S3A_APP_NAME = 'Storm Ace'; // the notification title
+
+  const TEXT = {
+    daily: 'Your daily supply drop has landed. Claim it, ace.',
+    day7: 'Day 7 supply drop: the biggest payout of the week is ready, ace.',
+    coins: 'Free coins are restocked in the hangar.',
+    run: (s) => `Your flight is waiting in sector ${s}. Get back up there, ace.`,
+    plane: 'Your plane is fuelled and ready. Take off, ace.',
+    week: 'A week on the ground? The sky needs its ace. Scramble!',
+  };
+  const HOUR = 9; // rewards turn over at local midnight; this is when quiet hours end
+
+  const $ = (id) => document.getElementById(id);
+  const get = (k) => { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  const put = (k, v) => { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  const read = (k) => { try { return JSON.parse(get(k) || 'null'); } catch (e) { return null; } };
+  const meta = () => read('cb_meta_v1') || {};
+  const run = () => { const r = read('cb_run_v1'); return r && r.v === 1 && r.sector >= 1 ? r : null; };
+  // the game's own day number (main.js localDay), and HOUR o'clock on such a day
+  const dayOf = (t) => Math.floor((t - new Date(t).getTimezoneOffset() * 60000) / 86400000);
+  const morning = (day) => new Date(1970, 0, 1 + day, HOUR).getTime();
+
+  /* ------------------------------------------------------------ what to remind about */
+  function items(m, now) {
+    if (!(m.runs >= 1)) return []; // the game shows the daily reward only after the first flight
+    const today = dayOf(now), dl = m.dl || { n: 0, day: -1 }, out = [];
+    // claimed today: tomorrow's reward. Not claimed: it is still there tomorrow morning (opening the app re-plans).
+    out.push({ key: 'daily', at: morning(Math.max(today, dl.day) + 1), body: dl.n % 7 === 6 ? TEXT.day7 : TEXT.daily });
+    const fc = m.fc;
+    if (fc && fc.n > 0 && fc.day >= today) out.push({ key: 'coins', at: morning(fc.day + 1), body: TEXT.coins });
+    return out;
+  }
+  const away = (r) => [{ days: 2, body: r ? TEXT.run(r.sector) : TEXT.plane }, { days: 7, body: TEXT.week }];
+
+  let queue = Promise.resolve(), planSig = null, awaySig = null;
+  const later = (job) => { queue = queue.then(job).catch(() => {}); return queue; }; // one change at a time
+  function replan(force) {
+    const list = items(meta(), Date.now()), ps = JSON.stringify(list);
+    if (force || ps !== planSig) { planSig = ps; later(() => N.plan(list)); }
+    const come = away(run()), as = JSON.stringify(come);
+    if (force || as !== awaySig) { awaySig = as; later(() => N.comeback(come)); }
+  }
+
+  /* ------------------------------------------------------------ the permission question */
+  // launches of the app (a live update's reload is not a new one). A player who already has flights when this code first
+  // runs is not in their first launch.
+  let launches = +get('sa_launches') || 0;
+  try {
+    if (!sessionStorage.getItem('sa_counted')) {
+      sessionStorage.setItem('sa_counted', '1');
+      if (!launches && meta().runs >= 1) launches = 1;
+      put('sa_launches', String(++launches));
+    }
+  } catch (e) { launches = 1; }
+
+  let adBusy = 0;
+  const A = window.CBAds; // ads-bridge.js runs before this file: count the ads that are up
+  if (A) for (const k of ['rewarded', 'interstitial']) {
+    const f = A[k];
+    if (typeof f === 'function') A[k] = async (...a) => { adBusy++; try { return await f.apply(A, a); } finally { adBusy--; } };
+  }
+
+  const shown = (id) => { const e = $(id); return !!e && !e.classList.contains('hidden'); };
+  const booted = () => { const f = $('fade'); return !!f && f.style.opacity === '0'; };
+  // updater.js: its full-screen "UPDATING" veil, or a check / install still under way
+  const updating = () => Array.prototype.some.call((document.body && document.body.children) || [], (e) => e.style && e.style.zIndex === '2147483000')
+    || /^(checking|installing)/.test(get('sa_upd') || '');
+  let overAt = 0; // the first game-over screen of this session: AdMob starts then, and may put up Google's consent form
+  const consentMayShow = (now) => !!overAt && !(A && A.ready) && now - overAt < 30000;
+  const calm = (now) => !document.hidden && booted() && !adBusy && !updating() && !consentMayShow(now)
+    && (shown('title') || shown('hangar')) && !shown('dailyPop') && !shown('cards');
+
+  const startClaims = (meta().dl || {}).n || 0;
+  let sector = null, good = false, calmTicks = 0, asked = false;
+  function moments(now) {
+    if (shown('over') && !overAt) overAt = now;
+    if (((meta().dl || {}).n || 0) > startClaims) good = true;       // a daily reward was claimed
+    const r = run(), s = r ? r.sector : null;
+    if (s && sector && s > sector) good = true;                      // a sector boss was beaten
+    sector = s;
+  }
+  // 5h (user 2026-12-02): the notification question is asked at boot by notify.js (S3N.boot: after the iOS tracking answer, never at a game
+  // moment). This file only reads the answer and plans once it is 'granted'.
+  function bootAsk() {
+    if (!N || !N.boot) return;
+    asked = true;
+    N.boot().then((res) => { if (res === 'granted') setTimeout(() => replan(true), 0); }).catch(() => {});
+  }
+
+  /* ------------------------------------------------------------ a tapped reminder: open what it was about */
+  let tap = null;
+  window.addEventListener('s3n:tap', (e) => { tap = { keys: String((e.detail && e.detail.extra) || ''), at: Date.now() }; });
+  function openTapped(now) {
+    if (!tap) return;
+    if (now - tap.at > 30000) { tap = null; return; } // never jump somewhere long after the tap
+    if (!booted() || !shown('title') || updating() || adBusy) return;
+    const daily = $('btnDaily');
+    if (/daily/.test(tap.keys) && daily && daily.classList.contains('ready') && !daily.classList.contains('hidden')) {
+      if (!shown('dailyPop')) daily.click();
+    } else if (/coins/.test(tap.keys) && !shown('dailyPop')) { const h = $('btnHangar'); if (h) h.click(); }
+    tap = null;
+  }
+
+  function tick() {
+    const now = Date.now();
+    moments(now); replan(false); openTapped(now);
+  }
+  replan(true); // launch
+  bootAsk();
+  setInterval(tick, 500); // a claim, a spend, a new sector or a new day changes the plan within half a second
+  document.addEventListener('visibilitychange', () => { calmTicks = 0; replan(true); }); // leave and come back
+
+  window.SAReminders = { items, away, state: () => ({ launches, good, asked, planSig, awaySig }) };
+})();

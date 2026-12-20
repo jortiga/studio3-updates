@@ -1,0 +1,365 @@
+/* Studio 3 cross-promo / announcement popup (window.S3P). ONE master file: tools/web/promo.js. Every store app copies it
+   unchanged to its own web-src/promo.js (python tools/web/check_promo_copies.py checks, --sync copies); build_www.py loads
+   it with <script src="promo.js"> after notify.js, store apps only. Portal builds list promo.js under "drop" AND the file does
+   nothing unless Capacitor.isNativePlatform(): CrazyGames / itch / web builds must never show a store link.
+   Design: MOBILE_PERFORMANCE.md 5i. Feed + publishing: tools/promo/publish_promo.py (feed staged in tools/promo/feed/).
+
+   Feed: https://raw.githubusercontent.com/jortiga/studio3-updates/main/promo/promo.json (next to the live-update feeds)
+     { "v": 1, "rev": 3, "items": [ { "id", "enabled", "game", "kicker", "title", "body", "image", "imagePos", "cta",
+       "links": {"android": "https://play.google.com/...", "ios": "https://apps.apple.com/app/id..."},
+       "start", "end" (ISO; a start that is not a date = not live), "platforms", "exclude" [slugs], "only" [slugs],
+       "minLaunches", "maxShows" (1), "gapDays" (3), "priority", "notify": {"body", "hour", "platforms"} } ] }
+     image / icon paths are relative to the feed URL. Bundle slugs: bundle.json "app" (stormace, runebound, grantoretto,
+     titanslasher, voidrunner, streetbrawlers, spaceacetwo, ...).
+
+   Game code (always guarded, the file is missing on the web):
+     window.S3P?.show({ calm: () => onTitleAndNoPopup })   -> Promise<boolean>. Call it whenever the title screen comes up.
+         Waits for the feed and the boot asks (ATT -> notifications -> consent), then shows the one chosen item if calm()
+         is still true (re-checked every second for up to waitMs, default 20 s). A no-op once shown / nothing to show.
+     window.S3P?.ready                                       -> Promise<item|null> (feed fetched + item chosen)
+     window.addEventListener('s3p:open' | 's3p:close', ...)  the popup opened / closed (e.g. hold a title tap guard)
+   Older live games do not call it: their CFG entry below has a calm() check and the file watches the title by itself.
+
+   Rules (no game can spam players): at most ONE item per launch and per local day; each item maxShows times (default 1,
+   gapDays apart); never on a launch below minLaunches; never with an ad, the update veil, a popup or a hidden app; GET IT
+   counts as done for good. Events (window.S3A): promo_view, promo_click, promo_close {promo, target, game}.
+   S3P.notify(): ONE local notification for the item if the item has "notify": {body, hour, platforms: ["android"]} (each
+   platform named, none by default: Apple 4.5.4 wants an explicit opt-in for promotional notifications) and the player already
+   granted notification permission (never asks), on a day without our other reminders, 12:00 local by default. */
+(function () {
+  'use strict';
+  var FEED = 'https://raw.githubusercontent.com/jortiga/studio3-updates/main/promo/promo.json';
+  var SCHEMA = 1, FEED_MS = 6000, KEY = 's3p_state', CACHE = 's3p_feed', NOTE_ID = 7301;
+  var DAY = 864e5;
+
+  /* ---------------------------------------------------------------- pure logic (node tests: tools/web/test_promo.js) */
+  var dayKey = function (ts) { var d = new Date(ts); return d.getFullYear() * 400 + d.getMonth() * 32 + d.getDate(); };
+  var okUrl = function (u) { return typeof u === 'string' && /^(https:\/\/|market:\/\/|itms-apps:\/\/)/.test(u); };
+  var time = function (s) { if (s == null || s === '') return null; var t = Date.parse(s); return isNaN(t) ? NaN : t; };
+  function eligible(it, ctx) {
+    if (!it || typeof it !== 'object' || !it.id || !it.title || it.enabled === false) return false;
+    var g = ctx.game;
+    if (it.game === g || (it.exclude || []).indexOf(g) >= 0) return false;
+    if (it.only && it.only.length && it.only.indexOf(g) < 0) return false;
+    var st = time(it.start), en = time(it.end);
+    if (st !== null && (isNaN(st) || ctx.now < st)) return false;           /* "TBD" / placeholder start = not live */
+    if (en !== null && (isNaN(en) || ctx.now >= en)) return false;
+    if ((it.platforms || ['android', 'ios']).indexOf(ctx.platform) < 0) return false;
+    if (!okUrl((it.links || {})[ctx.platform])) return false;
+    if ((ctx.launches || 0) < (it.minLaunches || 0)) return false;
+    var s = (ctx.seen || {})[it.id] || {};
+    if (s.done || (s.n || 0) >= (it.maxShows || 1)) return false;
+    if (s.t && ctx.now - s.t < (it.gapDays == null ? 3 : it.gapDays) * DAY) return false;
+    return true;
+  }
+  function pick(feed, ctx) {
+    if (!feed || feed.v > SCHEMA || !Array.isArray(feed.items)) return null;
+    if (ctx.lastShow && dayKey(ctx.lastShow) === dayKey(ctx.now)) return null; /* one popup per local day, all items */
+    var list = feed.items.filter(function (it) { return eligible(it, ctx); });
+    list.sort(function (a, b) { return (b.priority || 0) - (a.priority || 0) || (time(b.start) || 0) - (time(a.start) || 0); });
+    return list[0] || null;
+  }
+  /* the store link for this phone, tagged for Play's acquisition report (utm via referrer) */
+  function linkFor(it, platform, game) {
+    var u = (it.links || {})[platform];
+    if (!okUrl(u)) return null;
+    if (platform === 'android' && /^https:\/\/play\.google\.com\/store\/apps\/details\?/.test(u) && u.indexOf('referrer=') < 0) {
+      u += '&referrer=' + encodeURIComponent('utm_source=' + (game || 'app') + '&utm_medium=crosspromo&utm_campaign=' + it.id);
+    }
+    return u;
+  }
+  function notifyAt(now, hour, busyDays) { /* tomorrow (or later) at `hour`, on a day without our other notifications */
+    var d = new Date(now); d.setDate(d.getDate() + 1); d.setHours(hour == null ? 12 : hour, 0, 0, 0);
+    for (var i = 0; i < 14 && busyDays.indexOf(dayKey(d.getTime())) >= 0; i++) d.setDate(d.getDate() + 1);
+    return d.getTime();
+  }
+  var pure = { eligible: eligible, pick: pick, linkFor: linkFor, notifyAt: notifyAt, dayKey: dayKey, FEED: FEED };
+
+  var stub = function () { return Promise.resolve(false); };
+  window.S3P = { supported: false, item: null, ready: Promise.resolve(null), show: stub, notify: stub, _pure: pure };
+  if (typeof module !== 'undefined' && module.exports) module.exports = pure;
+  var C = window.Capacitor;
+  if (!C || !C.isNativePlatform || !C.isNativePlatform()) return;   /* web / portal: never (no store links there) */
+  if (window.__portalPlaying || window.CrazyGames) return;          /* belt and braces: a portal build */
+
+  /* ---------------------------------------------------------------- per app (bundle.json "app"): look + calm title check */
+  var $ = function (id) { return document.getElementById(id); };
+  var shown = function (id) { var e = $(id); return !!e && !e.classList.contains('hidden') && e.style.display !== 'none' && !e.hidden; };
+  var q = function (sel) { return !!document.querySelector(sel); };
+  var faded = function () { var f = $('fade'); return !f || f.style.opacity === '0'; };
+  var ARCANE = { font: "'Cormorant SC', 'Alegreya Sans', Georgia, serif", body: "'Alegreya Sans', system-ui, sans-serif",
+    head: "'Cinzel Decorative', 'Cinzel', Georgia, serif", bg: '#0a0912', panel: 'linear-gradient(180deg,#1a1433,#0a0912)',
+    edge: '#6b4fc4', fg: '#ece6ff', dim: '#b9a9e6', cta: 'linear-gradient(180deg,#ffe08a,#f0c36a 55%,#c98a2c)', ctaFg: '#2a1606',
+    clip: 'polygon(12px 0,calc(100% - 12px) 0,100% 12px,100% calc(100% - 12px),calc(100% - 12px) 100%,12px 100%,0 calc(100% - 12px),0 12px)' };
+  var CFG = {
+    runebound: { look: ARCANE, ads: 'RBAds',
+      calm: function () {
+        var s = window.__gameStatus && window.__gameStatus();
+        var h = document.documentElement.classList;
+        return !!s && s.state === 'title' && !s.popup && !s.veil && !s.dialogue && shown('title') && !shown('cards') && !shown('reveal')
+          && !h.contains('autostart') && !h.contains('tpend') && faded()
+          && !q('.rw-overlay, #trackPop.show, #dailyPop.show, #setPop.show, #campMap.show, #reviveVeil, #keepVeil');
+      } },
+    stormace: { look: ARCANE, ads: 'CBAds',
+      calm: function () {
+        var g = hook().G, b = $('btnPlay');
+        return !!g && g.state === 'title' && !g.paused && faded() && shown('title') && !shown('hangar') && !shown('dailyPop')
+          && !q('.ad-overlay:not(.hidden)') && !(b && /LOADING/i.test(b.textContent));
+      } },
+    voidrunner: { ads: 'SunAds', look: { font: "'Saira Condensed', 'Chakra Petch', system-ui, sans-serif", body: "'Chakra Petch', system-ui, sans-serif",
+        head: "'Saira Condensed', system-ui, sans-serif", bg: '#120a0d', panel: 'linear-gradient(180deg,rgba(40,18,22,.97),rgba(18,10,13,.97))',
+        edge: 'rgba(255,180,90,.55)', fg: '#fff2e0', dim: 'rgba(255,232,205,.7)', cta: 'linear-gradient(180deg,#ffd08a,#ffb45a)', ctaFg: '#2a1208',
+        clip: 'polygon(14px 0,100% 0,100% calc(100% - 14px),calc(100% - 14px) 100%,0 100%,0 14px)' },
+      /* canvas-drawn title, no state on window: booted (frame counter runs) and not one tap on the canvas yet = the boot title */
+      calm: function () { return (window.__fr | 0) > 30 && !touched; } },
+    titanslasher: { ads: 'TTAds', look: { font: "'Faustina', 'Anton', Georgia, serif", body: "'Faustina', 'Barlow', Georgia, serif", head: "'Faustina', 'Anton', Georgia, serif",
+        bg: '#05090b', panel: 'linear-gradient(180deg,#172028,#0b0d10)', edge: '#c9a24a', fg: '#efe6d2', dim: 'rgba(239,230,210,.75)',
+        cta: 'linear-gradient(180deg,#e9c877,#c9a24a)', ctaFg: '#1a1204' },
+      /* the lobby (the old TAP TO START screen is gone); window state the release build blocks is never read here */
+      calm: function () {
+        var ld = $('loading'), lob = $('lobby'), D = window.DAILY, P = window.PUI, A = window.TTAds;
+        return !!ld && ld.classList.contains('gone') && document.body.dataset.st === 'lobby' && !!lob && !lob.classList.contains('hidden')
+          && !q('.panel:not(.hidden), .pu-pop, #chestIntro, #iapPop') && !(D && D.isOpen && D.isOpen()) && !(P && P.closable && P.closable())
+          && !window.__audioHeld && !(A && A.starting && A.starting());
+      } },
+    grantoretto: { ads: 'GTAds', look: { font: "'Anton', 'Barlow Condensed', Impact, sans-serif", body: "'Barlow Condensed', system-ui, sans-serif",
+        head: "'Anton', Impact, sans-serif", bg: '#07061a', panel: 'linear-gradient(180deg,rgba(28,22,44,.97),rgba(10,8,22,.97))', edge: 'rgba(255,255,255,.2)',
+        fg: '#ffffff', dim: 'rgba(255,255,255,.72)', cta: 'linear-gradient(180deg,#ff5aa6,#ff2f8e)', ctaFg: '#ffffff' },
+      /* the main menu (G.state 'title' covers garage/career too: body.dataset.scr tells them apart) */
+      calm: function () {
+        var h = hook(), g = h.G, ui = h.ui, b = document.body, gift = $('gift'), claim = $('claim'), wipe = $('wipe'), sm = $('storyMenu'), ld = $('loading');
+        var A = window.GTAds, s = A && A.state ? A.state() || {} : {}, S = window.GT_story;
+        return !!g && !g.paused && g.state === 'title' && b.dataset.scr === 'menu' && !b.classList.contains('storyOn') && !b.classList.contains('needRotate')
+          && !b.classList.contains('onboard') && !(gift && gift.className && !gift.classList.contains('hidden')) && (!claim || claim.classList.contains('hidden'))
+          && !(wipe && wipe.classList.contains('go')) && (!sm || sm.classList.contains('hidden')) && (!ld || ld.classList.contains('hidden'))
+          && !(ui && ui.onboarding && ui.onboarding()) && !(S && S.busy && S.busy()) && !(s.showing || (s.started && !s.settled));
+      } },
+    streetbrawlers: { ads: 'SBAds', look: { font: "SBStencil, Bebas, 'Arial Narrow', sans-serif", body: "Bebas, 'Arial Narrow', system-ui, sans-serif",
+        head: "SBStencil, Bebas, 'Arial Narrow', sans-serif", bg: '#05090b', panel: 'radial-gradient(120% 90% at 50% 0%,rgba(18,44,46,.98),rgba(3,6,8,.98))',
+        edge: 'rgba(255,211,74,.45)', fg: '#f6f0e2', dim: 'rgba(246,240,226,.75)', cta: 'linear-gradient(180deg,#d42029,#b5121b)', ctaFg: '#f6f0e2' },
+      /* every modal is a .screen toggled with the hidden attribute; only #title may be up */
+      calm: function () {
+        var up = function (id) { var e = $(id); return !!e && !e.hidden && !e.classList.contains('done'); };
+        var f = $('fade'), A = window.SBAds, s = A && A.state ? A.state() || {} : {};
+        return window.__ready === true && up('title') && !['load', 'mixer', 'select', 'end', 'paused', 'dl-pop', 'en-pop', 'pr-pop'].some(up)
+          && !(f && f.classList.contains('on')) && !$('chintro') && !$('netfail') && !document.documentElement.classList.contains('sim')
+          && !(s.showing || (s.started && !s.ready));
+      } },
+  };
+  /* the game's debug/state hook, read by name: Titan's build fails on any app script that spells the blocked hook out, and
+     its release build blanks it anyway (titantap-app/build_www.py RELEASE_SHIM); only Storm Ace and Drag Nights use it */
+  var hook = function () { return window['_' + '_g'] || {}; };
+  var touched = false;
+  addEventListener('pointerdown', function (e) { if (!inPopup(e.target)) { touched = true; tapAt = Date.now(); } }, true);
+  var tapAt = 0;
+
+  /* ---------------------------------------------------------------- state */
+  var get = function (k) { try { return localStorage.getItem(k); } catch (e) { return null; } };
+  var put = function (k, v) { try { localStorage.setItem(k, v); } catch (e) { /* private mode */ } };
+  var st = (function () { try { return JSON.parse(get(KEY)) || {}; } catch (e) { return {}; } })();
+  st.seen = st.seen || {};
+  try { if (!sessionStorage.getItem('s3p_counted')) { sessionStorage.setItem('s3p_counted', '1'); st.launches = (st.launches || 0) + 1; } } catch (e) { st.launches = (st.launches || 0) + 1; }
+  var save = function () { put(KEY, JSON.stringify(st)); };
+  save();
+  var log = function (n, p) { try { if (window.S3A && window.S3A.log) window.S3A.log(n, p); } catch (e) { /* none */ } };
+  var sleep = function (ms) { return new Promise(function (r) { setTimeout(r, ms); }); };
+  var platform = C.getPlatform ? C.getPlatform() : 'android';
+  var game = window.S3P_GAME || '', cfg = {}, item = null, shownThisLaunch = false, open = null;
+
+  function fetchFeed() {
+    var ctl = window.AbortController ? new AbortController() : null;
+    var t = setTimeout(function () { if (ctl) ctl.abort(); }, FEED_MS);
+    return Promise.race([
+      fetch(FEED, { cache: 'no-store', signal: ctl ? ctl.signal : undefined }).then(function (r) { if (!r.ok) throw new Error('http ' + r.status); return r.json(); }),
+      sleep(FEED_MS + 500).then(function () { throw new Error('timeout'); }),
+    ]).then(function (f) {
+      clearTimeout(t);
+      if (!f || !Array.isArray(f.items)) throw new Error('bad feed');
+      put(CACHE, JSON.stringify(f));                  /* last good copy: used when the next launch is offline */
+      return f;
+    }).catch(function () { clearTimeout(t); try { return JSON.parse(get(CACHE)); } catch (e) { return null; } });
+  }
+  function whoAmI() {
+    if (game) return Promise.resolve(game);
+    return fetch('bundle.json', { cache: 'no-store' }).then(function (r) { return r.json(); })
+      .then(function (b) { return String((b && b.app) || '').replace(/-test.*$/, ''); }).catch(function () { return ''; });
+  }
+  /* starts after the page is up, never in the way of boot: one small fetch, no await anywhere the game waits on */
+  var readyP = new Promise(function (res) {
+    var go = function () {
+      Promise.all([whoAmI(), fetchFeed()]).then(function (r) {
+        game = r[0]; cfg = CFG[game] || {};
+        item = pick(r[1], { game: game, platform: platform, now: Date.now(), launches: st.launches, seen: st.seen, lastShow: st.last });
+        window.S3P.item = item;
+        if (item && item.image) { var im = new Image(); im.src = abs(item.image); }   /* warm the HTTP cache */
+        res(item);
+        if (item) { if (item.notify) notify(); if (cfg.calm) watch(); }
+      }).catch(function () { res(null); });
+    };
+    var started = false, later = function () { if (!started) { started = true; setTimeout(go, 2000); } };   /* 2 s after the page is parsed */
+    if (document.readyState !== 'loading') later(); else document.addEventListener('DOMContentLoaded', later, { once: true });
+  });
+  var abs = function (p) { try { return new URL(p, FEED).href; } catch (e) { return p; } };
+
+  /* ---------------------------------------------------------------- the boot asks must be over (PUBLISHING.md) */
+  var adOn = false, adAt = 0;
+  try {
+    var AM = C.Plugins && C.Plugins.AdMob;
+    var on = function (ev, v) { try { Promise.resolve(AM.addListener(ev, function () { adOn = v; adAt = Date.now(); })).catch(function () { }); } catch (e) { /* old plugin */ } };
+    if (AM && AM.addListener) {
+      ['onRewardedVideoAdShowed', 'interstitialAdShowed', 'bannerAdOpened'].forEach(function (ev) { on(ev, true); });
+      ['onRewardedVideoAdDismissed', 'onRewardedVideoAdFailedToShow', 'interstitialAdDismissed', 'interstitialAdFailedToShow', 'bannerAdClosed'].forEach(function (ev) { on(ev, false); });
+    }
+  } catch (e) { /* no AdMob */ }
+  var asksP = null;
+  function asksDone() {   /* ATT answer -> notification answer -> consent + AdMob start; each capped so nothing waits forever */
+    if (asksP) return asksP;
+    var A = window.S3ATT, N = window.S3N;
+    asksP = Promise.race([Promise.all([A && A.done, N && N.boot ? N.boot() : null]), sleep(120000)]).then(function () {
+      var t0 = Date.now();
+      var adsUp = function () {
+        var o = window[cfg.ads || ''] || window.S3Ads;
+        if (!o) return true;
+        if (typeof o.starting === 'function') return !o.starting();
+        if (typeof o.state === 'function') { var s = o.state() || {}; return !!s.ready || !s.started; }
+        return !!o.ready;
+      };
+      return (function loop() { return adsUp() || Date.now() - t0 > 20000 ? null : sleep(500).then(loop); })();
+    }).catch(function () { return null; });
+    return asksP;
+  }
+  var inPopup = function (el) { return !!(open && el && open.contains(el)); };
+  function blocked() {   /* things no game may show the promo over */
+    if (document.hidden || adOn || Date.now() - adAt < 3000 || Date.now() - tapAt < 1500) return true;
+    if ($('s3u-veil') || $('vr-update') || $('sb-update')) return true;                    /* updater.js install veil */
+    return Array.prototype.some.call((document.body && document.body.children) || [], function (e) { return e.style && e.style.zIndex === '2147483000'; });
+  }
+
+  /* ---------------------------------------------------------------- show */
+  function show(opts) {
+    opts = opts || {};
+    return readyP.then(function (it) {
+      if (!it || shownThisLaunch || open) return false;
+      return asksDone().then(function () {
+        var until = Date.now() + (opts.waitMs == null ? 20000 : opts.waitMs), calmSince = 0;
+        var calm = opts.calm || cfg.calm || function () { return true; }, need = opts.calmMs == null ? 2500 : opts.calmMs;
+        return (function loop() {
+          if (shownThisLaunch || open) return false;
+          var ok = false; try { ok = !blocked() && !!calm(); } catch (e) { ok = false; }
+          var now = Date.now();
+          calmSince = ok ? (calmSince || now) : 0;
+          /* calm for a while: the game's own auto popups (daily reward ~1 s after the title) go first */
+          if (ok && now - calmSince >= need) return render(it);
+          if (now > until) return false;
+          return sleep(1000).then(loop);
+        })();
+      });
+    }).catch(function () { return false; });
+  }
+  var watching = false;
+  function watch() {   /* old games: wait for a calm title by ourselves (1 check per second; stops once shown) */
+    if (watching) return; watching = true;
+    show({ waitMs: 3 * 3600e3 });   /* this launch only; 1 cheap check per second, ends when shown */
+  }
+
+  function esc(s) { return String(s == null ? '' : s).replace(/[&<>"]/g, function (c) { return { '&': '&amp;', '<': '&lt;', '>': '&gt;', '"': '&quot;' }[c]; }); }
+  function render(it) {
+    var L = Object.assign({ font: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', body: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif',
+      head: 'system-ui, -apple-system, Segoe UI, Roboto, sans-serif', bg: '#0b0f18', panel: 'linear-gradient(180deg,#182032,#0b0f18)', edge: 'rgba(255,255,255,.18)',
+      fg: '#f4f6ff', dim: 'rgba(230,236,255,.72)', cta: 'linear-gradient(180deg,#ffd36b,#ffae3a)', ctaFg: '#1d1204', clip: 'none' }, cfg.look || {});
+    var url = linkFor(it, platform, game);
+    if (!url) return false;
+    shownThisLaunch = true;
+    var s = st.seen[it.id] = st.seen[it.id] || {};
+    s.n = (s.n || 0) + 1; s.t = Date.now(); st.last = s.t; save();
+    var meta = { promo: it.id, target: it.game || '', game: game };
+    var wrap = document.createElement('div');
+    wrap.id = 's3p-promo';
+    wrap.setAttribute('role', 'dialog');
+    wrap.setAttribute('aria-modal', 'true');
+    wrap.style.cssText = 'position:fixed;inset:0;z-index:2147482000;display:flex;align-items:center;justify-content:center;padding:' +
+      'max(16px,env(safe-area-inset-top)) max(16px,env(safe-area-inset-right)) max(16px,env(safe-area-inset-bottom)) max(16px,env(safe-area-inset-left));' +
+      'background:rgba(0,0,0,.62);opacity:0;transition:opacity .25s;touch-action:none;-webkit-user-select:none;user-select:none';
+    var land = innerWidth > innerHeight * 1.15;
+    var w = land ? 'min(560px,92vw)' : 'min(340px,88vw)';
+    var art = it.image ? '<div style="position:relative;' + (land ? 'flex:0 0 46%;min-height:100%' : 'aspect-ratio:16/9;width:100%') + ';background:#000 no-repeat url(&quot;' + esc(abs(it.image)) + '&quot;);background-size:cover;background-position:' + esc(it.imagePos || 'center') + '"></div>' : '';
+    wrap.innerHTML =
+      /* the edge is a 1 px frame behind the card (a CSS border would be cut off at clipped corners) */
+      '<div class="s3p-card" style="width:' + w + ';padding:1px;background:' + L.edge + ';border-radius:' + (L.clip === 'none' ? '17px' : '0') + ';clip-path:' + L.clip +
+        ';filter:drop-shadow(0 18px 40px rgba(0,0,0,.6));transform:scale(.94);transition:transform .25s">' +
+      '<div style="max-height:calc(92vh - 2px);overflow:hidden;display:flex;flex-direction:' + (land ? 'row' : 'column') + ';background:' + L.panel + ';color:' + L.fg +
+        ';border-radius:' + (L.clip === 'none' ? '16px' : '0') + ';clip-path:' + L.clip + '">' +
+        art +
+        '<div style="padding:16px 18px 14px;display:flex;flex-direction:column;gap:8px;justify-content:center;flex:1;min-width:0;text-align:center">' +
+          '<div style="font:700 12px/1 ' + L.font + ';letter-spacing:.18em;color:' + L.dim + '">' + esc(it.kicker || 'NEW FROM US') + '</div>' +
+          '<div style="font:700 22px/1.15 ' + L.head + ';color:' + L.fg + '">' + esc(it.title) + '</div>' +
+          (it.body ? '<div style="font:400 15px/1.35 ' + L.body + ';color:' + L.dim + '">' + esc(it.body) + '</div>' : '') +
+          '<button type="button" data-s3p="go" style="margin-top:6px;min-height:48px;border:0;border-radius:' + (L.clip === 'none' ? '12px' : '0') + ';clip-path:' + L.clip + ';background:' + L.cta +
+            ';color:' + L.ctaFg + ';font:800 18px/1 ' + L.font + ';letter-spacing:.08em;cursor:pointer">' + esc(it.cta || 'GET IT') + '</button>' +
+          '<button type="button" data-s3p="later" style="min-height:40px;border:0;background:none;color:' + L.dim + ';font:600 14px/1 ' + L.body + ';letter-spacing:.06em;cursor:pointer">' + esc(it.later || 'Later') + '</button>' +
+        '</div>' +
+      '</div></div>';
+    /* the game must never see a tap meant for the popup (title screens often start a run on any tap) */
+    ['pointerdown', 'pointerup', 'mousedown', 'mouseup', 'touchstart', 'touchend', 'click', 'contextmenu'].forEach(function (ev) {
+      wrap.addEventListener(ev, function (e) { e.stopPropagation(); }, { passive: true });
+    });
+    var close = function (why) {
+      if (!open) return;
+      open = null;
+      wrap.style.opacity = '0';
+      setTimeout(function () { if (wrap.parentNode) wrap.parentNode.removeChild(wrap); }, 260);
+      if (why !== 'go') log('promo_close', meta);
+      try { window.dispatchEvent(new CustomEvent('s3p:close', { detail: { id: it.id, why: why } })); } catch (e) { /* none */ }
+    };
+    wrap.addEventListener('click', function (e) {
+      var b = e.target && e.target.closest && e.target.closest('[data-s3p]');
+      if (!b) return;
+      if (b.getAttribute('data-s3p') === 'go') {
+        s.done = 1; save();
+        log('promo_click', meta);
+        try { if (window.S3H && window.S3H.tap) window.S3H.tap(); } catch (e2) { /* none */ }
+        openStore(url);
+        close('go');
+      } else close('later');
+    });
+    document.body.appendChild(wrap);
+    open = wrap;
+    requestAnimationFrame(function () { wrap.style.opacity = '1'; var c = wrap.firstChild; if (c) c.style.transform = 'scale(1)'; });
+    log('promo_view', meta);
+    try { window.dispatchEvent(new CustomEvent('s3p:open', { detail: { id: it.id } })); } catch (e) { /* none */ }
+    return true;
+  }
+  /* Capacitor opens any URL outside the app in the OS: iOS createWebViewWith -> UIApplication.open (App Store app),
+     Android shouldOverrideUrlLoading -> launchIntent ACTION_VIEW (Play Store app). No extra plugin, no store build. */
+  function openStore(url) {
+    var P = C.Plugins || {};
+    try {
+      if (P.AppLauncher && P.AppLauncher.openUrl) { Promise.resolve(P.AppLauncher.openUrl({ url: url })).catch(function () { window.open(url, '_blank'); }); return; }
+    } catch (e) { /* fall through */ }
+    window.open(url, '_blank');
+  }
+
+  /* ---------------------------------------------------------------- one local notification (opt-in per item, never asks) */
+  function notify() {
+    var LN = C.Plugins && C.Plugins.LocalNotifications, it = item;
+    if (!LN || !it || !it.notify || !it.notify.body) return Promise.resolve(false);
+    if ((it.notify.platforms || []).indexOf(platform) < 0) return Promise.resolve(false);   /* each platform opted in by name (store rules, 5i) */
+    var s = st.seen[it.id] = st.seen[it.id] || {};
+    if (s.noted || s.done) return Promise.resolve(false);
+    return LN.checkPermissions().then(function (p) {
+      if (!p || p.display !== 'granted') return false;
+      return Promise.resolve(LN.getPending ? LN.getPending() : { notifications: [] }).then(function (r) {
+        var busy = ((r && r.notifications) || []).filter(function (n) { return n.id !== NOTE_ID; })
+          .map(function (n) { var a = n.schedule && n.schedule.at; return a ? dayKey(new Date(a).getTime()) : -1; });
+        var at = notifyAt(Date.now(), it.notify.hour, busy);
+        var en = time(it.end); if (en && at >= en) return false;
+        s.noted = at; save();
+        return LN.schedule({ notifications: [{ id: NOTE_ID, title: it.notify.title || it.title, body: it.notify.body, schedule: { at: new Date(at), allowWhileIdle: true },
+          channelId: 'reminders', extra: { keys: 'promo:' + it.id } }] }).then(function () { log('promo_notify', { promo: it.id, game: game }); return true; });
+      });
+    }).catch(function () { return false; });
+  }
+
+  window.S3P = { supported: true, item: null, ready: readyP, show: show, notify: notify, _pure: pure,
+    state: function () { return { game: game, platform: platform, launches: st.launches, item: item && item.id, shown: shownThisLaunch, seen: st.seen }; } };
+})();

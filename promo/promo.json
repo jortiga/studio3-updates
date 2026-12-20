@@ -1,0 +1,34 @@
+{
+ "v": 1,
+ "rev": 2,
+ "note": "Studio 3 cross-promo feed, read by tools/web/promo.js in our store apps. Edit tools/promo/feed/promo.json, then python tools/promo/publish_promo.py. An item shows only when enabled is true AND start is a real date in the past.",
+ "items": [
+  {
+   "id": "spaceace2-launch",
+   "enabled": false,
+   "game": "spaceacetwo",
+   "kicker": "NEW FROM STUDIO 3",
+   "title": "Space Ace 2: Impossible",
+   "body": "Fly a fighter, fire lasers and beat giant mech bosses.",
+   "image": "img/spaceace2-1.webp",
+   "imagePos": "left center",
+   "cta": "GET IT",
+   "links": {
+    "android": "https://play.google.com/store/apps/details?id=com.studio3.spaceace2",
+    "ios": "https://apps.apple.com/app/id6848394149"
+   },
+   "start": "TBD (set when the store version is live)",
+   "end": "2027-03-31T00:00:00Z",
+   "platforms": [
+    "android",
+    "ios"
+   ],
+   "exclude": [
+    "spaceacetwo"
+   ],
+   "minLaunches": 2,
+   "maxShows": 1,
+   "priority": 10
+  }
+ ]
+}

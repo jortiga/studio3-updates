@@ -1,0 +1,164 @@
+// Runebound Depths ads bridge: makes the game's Monet layer (game/monet.js) work with @capacitor-community/admob 7.2.0.
+// Only runs inside the Android app. In a browser it does nothing and Monet shows its own TEST overlay.
+//
+// monet.js calls Capacitor.Plugins.AdMob.showRewardVideoAd() / .showInterstitial() directly, without preparing an ad
+// first. This file swaps Capacitor.Plugins.AdMob for a thin wrapper whose two show calls do prepare + show and resolve
+// the way Monet expects (rewarded -> true only when the reward was earned). Every other AdMob call passes through.
+//
+// Rules (PUBLISHING.md / MOBILE_PERFORMANCE.md):
+//  - BOOT (user 2026-12-02, MOBILE_PERFORMANCE.md 5h): everything is asked and requested at app start, once the app is active:
+//    iOS tracking prompt (ATT) -> notification permission -> Google's consent form -> AdMob initialize -> every ad format
+//    preloaded (loading only: nothing is shown at boot; the game's own rules for when an ad may show are unchanged).
+//  - Our own phones get Google's test ads: ad-ids.json "testDevices" (the hash is per app; read it from logcat).
+//  - Interstitials are at least 2 minutes apart (a safety cap; the game decides when to ask).
+// Ad unit IDs come from ad-ids.js (written by build_www.py); Google's public test IDs until real ones are set.
+//
+// Purchases go through Google Play Billing (cordova-plugin-purchase), wired up in game/monet.js (off on iOS while
+// monet.js IOS_IAP is false).
+(() => {
+  const C = window.Capacitor;
+  if (!C || !C.isNativePlatform || !C.isNativePlatform() || !C.Plugins || !C.Plugins.AdMob) return;
+  const AdMob = C.Plugins.AdMob;            // the real plugin
+  // iOS uses its own AdMob app and units (ad-ids.json "ios"); Google's iOS test units if none are set.
+  const IDS = C.getPlatform() === 'ios' ? (window.RB_AD_IDS.ios || { interstitial: 'ca-app-pub-3940256099942544/4411468910', rewarded: 'ca-app-pub-3940256099942544/1712485313', banner: 'ca-app-pub-3940256099942544/2934735716', testing: true }) : window.RB_AD_IDS;
+  const testing = !!IDS.testing;
+  const MIN_GAP = 120000;                  // ms between interstitials
+  let started = null, ready = false, iLoaded = false, rLoaded = false, iLoading = null, rLoading = null, lastI = 0;
+
+  const once = (event) => new Promise(resolve => {
+    let h; AdMob.addListener(event, v => { h?.remove(); resolve(v); }).then(x => (h = x));
+  });
+  const sleep = (ms) => new Promise(r => setTimeout(r, ms));
+
+  function prepI() {
+    if (iLoaded || iLoading || !ready) return iLoading;
+    iLoading = AdMob.prepareInterstitial({ adId: IDS.interstitial, isTesting: testing })
+      .then(() => { iLoaded = true; }, () => { iLoaded = false; setTimeout(prepI, 30000); })
+      .finally(() => { iLoading = null; });
+    return iLoading;
+  }
+  function prepR() {
+    if (rLoaded || rLoading || !ready) return rLoading;
+    rLoading = AdMob.prepareRewardVideoAd({ adId: IDS.rewarded, isTesting: testing })
+      .then(() => { rLoaded = true; }, () => { rLoaded = false; setTimeout(prepR, 30000); })
+      .finally(() => { rLoading = null; });
+    return rLoading;
+  }
+
+  /* ===== S3 BOOT ASKS BEGIN (identical block in every app's ads.js; master: tools/web/boot_asks_block.js; MOBILE_PERFORMANCE.md 5h) =====
+     User 2026-12-02: everything is asked at the very start, in this order. iOS: (1) App Tracking Transparency, (2) notification
+     permission (notify.js S3N.boot(), after the tracking answer, never both at once), (3) then the caller runs Google's consent form
+     (UMP), AdMob initialize and the ad loads. Android: no tracking prompt; notification, then the rest. Runs once the app is active and
+     on screen (iOS ignores an ATT request made while the app is not active: it is repeated once when the app becomes active).
+     window.S3ATT is the shared state: { ios, pending, status, done (promise, resolves with the tracking answer), asked, run() }.
+     analytics.js (iOS) waits for S3ATT.done (at most 8 s). Without ads.js (web / portal / --noads) there is no S3ATT: nothing waits. */
+  const S3 = (() => {
+    if (window.S3ATT) return window.S3ATT;
+    const ios = C.getPlatform() === 'ios';
+    const sleep = (ms) => new Promise((r) => setTimeout(r, ms));
+    const AppP = C.Plugins && C.Plugins.App;
+    let appActive = true; const waiters = [];
+    const isActive = () => appActive && !document.hidden && document.visibilityState !== 'hidden';
+    const wake = () => { if (isActive()) waiters.splice(0).forEach((f) => f()); };
+    const whenActive = () => (isActive() ? Promise.resolve() : new Promise((r) => waiters.push(r)));
+    document.addEventListener('visibilitychange', wake);
+    try {
+      if (AppP && AppP.getState) Promise.resolve(AppP.getState()).then((s) => { if (s && s.isActive === false) appActive = false; }, () => {});
+      if (AppP && AppP.addListener) Promise.resolve(AppP.addListener('appStateChange', (s) => { appActive = !s || s.isActive !== false; wake(); })).catch(() => {});
+    } catch { /* no App plugin: the page's visibility is all we know */ }
+    const status = async () => { try { const r = await AdMob.trackingAuthorizationStatus(); return String((r && r.status) || 'unknown'); } catch { return 'unknown'; } };
+    const st = { ios, pending: ios, status: ios ? 'unknown' : 'na', asked: false, whenActive, done: null, run: null };
+    let finish; st.done = new Promise((r) => { finish = r; });
+    async function att() {
+      if (!ios) return;
+      let s = await status();
+      if (s !== 'unknown' && s !== 'notDetermined') { st.status = s; return; }       // already answered: the OS asks once only
+      for (let i = 0; i < 2; i++) {                                                    // the second try = the retry once
+        await whenActive();
+        try { await AdMob.requestTrackingAuthorization(); } catch { /* not available */ }
+        s = await status();
+        if (s !== 'notDetermined') break;                                              // answered (or no status call: one try)
+        await sleep(800);                                                              // dropped: try again when active
+      }
+      st.status = s;
+    }
+    let runP = null;
+    st.run = () => runP || (runP = (async () => {
+      try {
+        await new Promise((r) => { const go = () => setTimeout(r, window.S3_BOOT_DELAY == null ? 400 : window.S3_BOOT_DELAY);
+          if (document.readyState === 'loading') document.addEventListener('DOMContentLoaded', go, { once: true }); else go(); });
+        await whenActive();
+        await att();
+      } catch { /* never break the game */ }
+      st.pending = false; finish(st.status);                                           // analytics may send now
+      try { if (window.S3N && window.S3N.boot) await Promise.race([window.S3N.boot(), sleep(90000)]); } catch { /* none */ }
+      st.asked = true;
+    })());
+    window.S3ATT = st;
+    return st;
+  })();
+  /* ===== S3 BOOT ASKS END ===== */
+
+  // Start the SDK once, at boot: tracking prompt + notification ask (S3), Google's UMP consent form where required, initialize (with our test devices), then preload.
+  function start() {
+    if (started) return started;
+    started = (async () => {
+      try {
+        await S3.run();   // 1 tracking prompt (iOS), 2 notification permission; ads run whatever the answers
+        try {
+          const info = await AdMob.requestConsentInfo();   // 3 Google's consent form where required
+          if (info.isConsentFormAvailable && info.status === 'REQUIRED') await AdMob.showConsentForm();
+        } catch (e) { /* consent service unreachable: non-personalised ads */ }
+        await AdMob.initialize({ initializeForTesting: testing || !!IDS.testDevices?.length, testingDevices: IDS.testDevices || [] });
+        ready = true; prepR(); prepI();
+      } catch { /* AdMob unavailable: the game runs without ads */ }
+    })();
+    return started;
+  }
+  // Wait (briefly) for an ad that is still loading. Returns whether it is loaded.
+  async function waitFor(isLoaded, prep, ms) {
+    await Promise.race([start(), sleep(ms)]);
+    if (!ready) return false;
+    if (!isLoaded()) { const p = prep(); if (p) await Promise.race([p, sleep(ms)]); }
+    return isLoaded();
+  }
+
+  // Monet.rewarded(placement): resolves true only if the player watched to the reward.
+  async function showRewarded() {
+    if (!(await waitFor(() => rLoaded, prepR, 6000))) return false;
+    rLoaded = false;
+    let rewarded = false;
+    const h = await AdMob.addListener('onRewardedVideoAdReward', () => { rewarded = true; });
+    const closed = Promise.race([once('onRewardedVideoAdDismissed'), once('onRewardedVideoAdFailedToShow')]);
+    try { await AdMob.showRewardVideoAd(); await closed; } catch { /* failed to show */ }
+    h.remove(); prepR();
+    return rewarded;
+  }
+  // Monet.interstitial(placement): resolves when the ad closes, or at once if none is ready / too soon.
+  async function showInterstitial() {
+    if (Date.now() - lastI < MIN_GAP) return;
+    if (!ready || !iLoaded) { start().then(prepI); return; }   // never make the player wait for an interstitial
+    iLoaded = false; lastI = Date.now();
+    const closed = Promise.race([once('interstitialAdDismissed'), once('interstitialAdFailedToShow')]);
+    try { await AdMob.showInterstitial(); await closed; } catch { /* failed to show */ }
+    prepI();
+  }
+
+  // The wrapper Monet sees as Capacitor.Plugins.AdMob.
+  const wrapper = new Proxy(AdMob, {
+    get(t, p) {
+      if (p === 'showRewardVideoAd') return showRewarded;
+      if (p === 'showInterstitial') return showInterstitial;
+      const v = Reflect.get(t, p);
+      return typeof v === 'function' ? v.bind(t) : v;
+    },
+  });
+  try { C.Plugins.AdMob = wrapper; } catch { /* read-only */ }
+  if (C.Plugins.AdMob !== wrapper) { try { Object.defineProperty(C.Plugins, 'AdMob', { value: wrapper, configurable: true, writable: true }); } catch { /* keep the real one */ } }
+
+  // For the game (optional): window.RBAds.canReward() lets it hide a "watch an ad" button until one has loaded.
+  window.RBAds = { start, canReward: () => rLoaded, canInterstitial: () => iLoaded, get ready() { return ready; }, wrapped: C.Plugins.AdMob === wrapper };
+
+  // Boot: everything is asked and preloaded right away (loads only; nothing is shown). Later start() calls return the same run.
+  start();
+})();
